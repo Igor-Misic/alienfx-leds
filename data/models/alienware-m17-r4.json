@@ -1,0 +1,64 @@
+{
+ "id": "alienware-m17-r4",
+ "name": "Alienware m17 R4",
+ "dmi_product": [
+  "Alienware m17 R4"
+ ],
+ "support": "reported",
+ "source": "Chassis zones and power states measured with a camera on an Alienware m17 R4. Key map converted from alienfx-tools devices.csv @ f31abb5 (MIT) for 0d62:1a1c and spot-checked. See docs/m17-r4.md.",
+ "keyboard": {
+  "type": "per-key",
+  "chassis": [
+   "alienware-m17-r4-qwerty-us"
+  ]
+ },
+ "zones": [
+  {
+   "id": "power",
+   "label": "Power button",
+   "controller": "elc",
+   "index": 2,
+   "role": "power",
+   "group": "chassis",
+   "verified": true,
+   "note": "Static color verified on camera on AC (state 0x5C)."
+  },
+  {
+   "id": "power-battery",
+   "label": "Power button on battery",
+   "controller": "elc",
+   "index": 2,
+   "role": "power-battery",
+   "group": "chassis",
+   "verified": true,
+   "note": "Static color verified on camera on battery (state 0x5F)."
+  },
+  {
+   "id": "lid",
+   "label": "Lid alien logo",
+   "controller": "elc",
+   "index": 3,
+   "group": "chassis",
+   "verified": true
+  },
+  {
+   "id": "rear0",
+   "label": "Rear LEDs A (top left, bottom right)",
+   "controller": "elc",
+   "index": 0,
+   "group": "chassis",
+   "verified": true,
+   "note": "As seen from behind the laptop, like the m15 R7."
+  },
+  {
+   "id": "rear1",
+   "label": "Rear LEDs B (top right, bottom left)",
+   "controller": "elc",
+   "index": 1,
+   "group": "chassis",
+   "verified": true,
+   "rainbow_phase": 0.5,
+   "note": "As seen from behind the laptop, like the m15 R7."
+  }
+ ]
+}

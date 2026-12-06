@@ -61,7 +61,7 @@ Per-key colors, effects, a typing ripple, and a toggle in GNOME Quick Settings, 
 | Status | Machines |
 |---|---|
 | 🟢 **Verified**<br><sub>checked with a camera, key by key and zone by zone</sub> | **Alienware m15 R7**: per-key keyboard, power button, lid logo, rear strip (two channels). See [docs/m15-r7.md](docs/m15-r7.md). |
-| 🟠 **Reported**<br><sub>community mappings from other projects, not verified here</sub> | **49 models**: m15 R1, R3, R4, R6, m16, m17, m18, x17, Area-51m, Aurora R12, Dell G15 5510–5535, G5, G7, and 2010–2017 machines (M11x, M14x, M17x, M18x, 13, 15, 17, Area-51, Aurora R4). Full list: [docs/supported-models.md](docs/supported-models.md). |
+| 🟠 **Reported**<br><sub>community mappings from other projects, not verified here</sub> | **50 models**: m15 R1, R3, R4, R6, m16, m17, m18, x17, Area-51m, Aurora R12, Dell G15 5510–5535, G5, G7, and 2010–2017 machines (M11x, M14x, M17x, M18x, 13, 15, 17, Area-51, Aurora R4). Full list: [docs/supported-models.md](docs/supported-models.md). |
 | ⚪ **Anything else with these controllers** | Detected by its USB HID descriptor. The service builds a generic model with neutral zone names, and a per-key keyboard can be mapped with the blink wizard. |
 
 > [!NOTE]

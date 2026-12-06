@@ -39,6 +39,7 @@ READ_ONLY = {"GetState", "GetLayout", "ListChassis"}
 ALL_IDS = frozenset(range(profile.MAX_ID + 1))
 AUTH_TTL = 30.0
 
+POWER_ROLES = ("power", "power-battery")
 log = logging.getLogger("alienfixd")
 
 
@@ -228,17 +229,26 @@ class Daemon:
                 fx = {z: {**e, "name": "static"} for z, e in fx.items()}
             spec = dict(self.zones)
         power = [z for z in spec.values() if z.get("role") == "power"]
-        power_loops = any(effects.chassis_loop(fx[z["id"]]["name"], fx[z["id"]]["tempo"]) for z in power)
+        on_battery = {z["index"]: z for z in spec.values() if z.get("role") == "power-battery"}
+        power_loops = any(
+            effects.chassis_loop(fx[z["id"]]["name"], fx[z["id"]]["tempo"])
+            for z in spec.values()
+            if z.get("role") in POWER_ROLES
+        )
         if job.get("power"):
             for z in power:
-                self.hw.power(zones[z["id"]], self._zone_fx(z["id"], fx[z["id"]], pct, None), index=z["index"])
+                b = on_battery.get(z["index"])
+                battery = (zones[b["id"]], self._zone_fx(b["id"], fx[b["id"]], pct, None)) if b else None
+                self.hw.power(
+                    zones[z["id"]], self._zone_fx(z["id"], fx[z["id"]], pct, None), index=z["index"], battery=battery
+                )
             if power_loops:
                 self.fx_epoch = time.monotonic()  # the play command just ran
                 job["zones"] = True  # the other loops follow the new clock
         if job.get("zones"):
             # index order: the m15 R7 sequence verified on camera, byte for byte
             plain = sorted(
-                (z for z in spec.values() if z.get("role") != "power"),
+                (z for z in spec.values() if z.get("role") not in POWER_ROLES),
                 key=lambda z: (z["controller"], z.get("index", 0), z.get("mask", 0)),
             )
             by = {c: [z for z in plain if z["controller"] == c] for c in models.CONTROLLERS}
@@ -605,7 +615,7 @@ class Daemon:
         self._changed(keyboard=True, zones=True, power=True)
 
     def _is_power(self, z):
-        return self.zones[z].get("role") == "power"
+        return self.zones[z].get("role") in POWER_ROLES
 
     def m_SetZoneColor(self, _s, zone, r, g, b):
         z, c = validate.zone(zone, self.zone_ids), validate.color(r, g, b)

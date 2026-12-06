@@ -231,8 +231,8 @@ class Hardware:
     def zone_effects(self, items):
         self.elc.send(protocol.elc_zone_effects(items))
 
-    def power(self, rgb, effect=None, index=protocol.POWER_INDEX):
-        self.elc.send(protocol.elc_power(rgb, effect, index))
+    def power(self, rgb, effect=None, index=protocol.POWER_INDEX, battery=None):
+        self.elc.send(protocol.elc_power(rgb, effect, index, battery))
 
     # ---- legacy AlienFX -----------------------------------------------------
     def legacy_zones(self, pairs):

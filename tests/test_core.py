@@ -515,3 +515,29 @@ class PowerButton(unittest.TestCase):
         sets = [r for r in out if r[1:3] == bytes([0x03, 0x24])]
         self.assertTrue(sets)
         self.assertTrue(all(r[6:8] == bytes([0x00, protocol.POWER_STATIC_TEMPO]) for r in sets))
+
+    def test_battery_states_get_their_own_color(self):
+        out = protocol.elc_power((1, 2, 3), battery=((9, 8, 7), None))
+        colors = {}
+        for i, r in enumerate(out):
+            if r[1:3] == bytes([0x03, 0x22]) and r[4] == 0x01:  # start of a power state
+                colors[r[6]] = tuple(out[i + 2][8:11])
+        self.assertEqual(
+            {s: c for s, c in colors.items() if s in protocol.BATTERY_STATES},
+            dict.fromkeys(protocol.BATTERY_STATES, (9, 8, 7)),
+        )
+        self.assertEqual(
+            {s: c for s, c in colors.items() if s not in protocol.BATTERY_STATES},
+            dict.fromkeys((0x5B, 0x5C, 0x5D), (1, 2, 3)),
+        )
+
+    def test_without_battery_zone_all_states_match(self):
+        self.assertEqual(protocol.elc_power((1, 2, 3)), protocol.elc_power((1, 2, 3), battery=None))
+
+    def test_power_battery_needs_a_power_zone_on_the_same_index(self):
+        base = {"id": "x", "name": "X", "support": "reported"}
+        battery = {"id": "b", "label": "B", "controller": "elc", "index": 2, "role": "power-battery"}
+        with self.assertRaises(models.Invalid):
+            models.check({**base, "zones": [battery]})
+        power = {"id": "p", "label": "P", "controller": "elc", "index": 2, "role": "power"}
+        models.check({**base, "zones": [power, battery]})

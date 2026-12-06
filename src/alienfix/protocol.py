@@ -31,6 +31,7 @@ TEMPO_MIN, TEMPO_MAX = 1, 30  # period: wave loops in ~0.6 s x tempo
 # Power button stores one color per power state (0x5b..0x60); the SDK
 # programs all six and so do we, so it keeps its color when asleep/off.
 POWER_STATES = (0x5B, 0x5C, 0x5D, 0x5E, 0x5F, 0x60)
+BATTERY_STATES = (0x5E, 0x5F, 0x60)  # battery sleep, battery, battery critical (AlienFX-SDK order)
 POWER_INDEX = 2  # m15 R7, measured: only index 2 moves the button
 POWER_STATIC_TEMPO = 1  # see _power_color_sets
 # Which ELC index lights what is per model (data/models/). On the m15 R7,
@@ -166,19 +167,21 @@ def _power_color_sets(rgb, effect):
     return _color_sets(actions)
 
 
-def elc_power(rgb, effect=None, index=POWER_INDEX):
+def elc_power(rgb, effect=None, index=POWER_INDEX, battery=None):
     """Program the power button for every power state (32 commands, ~2 s:
     the controller takes 64 ms per command; 6 more for a 6-keyframe loop).
     Static color measured at 13:50; effects reuse the same frame, not
     camera-verified."""
-    color_sets = _power_color_sets(rgb, effect)
+    ac_sets = _power_color_sets(rgb, effect)
+    # battery: (rgb, effect) for the battery states; None = same as on AC
+    battery_sets = _power_color_sets(*battery) if battery else ac_sets
     out = [_control(0x03)]
     for state in POWER_STATES:
         out += [
             _elc(0x03, 0x22, 0x00, 0x04, 0x00, state),  # remove
             _elc(0x03, 0x22, 0x00, 0x01, 0x00, state),  # start
             _elc(0x03, 0x23, 0x01, 0x00, 0x01, index),
-            *color_sets,
+            *(battery_sets if state in BATTERY_STATES else ac_sets),
             _elc(0x03, 0x22, 0x00, 0x02, 0x00, state),  # finish + save
         ]
     out.append(_control(0x05))  # play

@@ -81,9 +81,13 @@ def check(m):
         phase = z.get("rainbow_phase", 0)
         if isinstance(phase, bool) or not isinstance(phase, (int, float)) or not 0 <= phase < 1:
             raise Invalid(f"{m['id']}/{z['id']}: rainbow_phase")
-        if z.get("role") not in (None, "power"):
+        if z.get("role") not in (None, "power", "power-battery"):
             raise Invalid(f"{m['id']}/{z['id']}: role")
-        if z.get("role") == "power" and z["controller"] != "elc":
+        if z.get("role") == "power-battery" and not any(
+            o.get("role") == "power" and o.get("index") == z.get("index") for o in zones
+        ):
+            raise Invalid(f"{m['id']}/{z['id']}: power-battery needs a power zone on the same index")
+        if z.get("role") in ("power", "power-battery") and z["controller"] != "elc":
             raise Invalid(f"{m['id']}/{z['id']}: power role needs the elc controller")
     if not all(isinstance(u, str) and USB_RE.match(u) for u in m.get("usb", [])):
         raise Invalid(f"{m['id']}: usb")

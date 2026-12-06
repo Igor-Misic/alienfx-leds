@@ -781,7 +781,7 @@ class ChassisPage(Adw.PreferencesPage):
         text = self.DESCRIPTION
         if any("pulse" in z.get("effects", []) for z in zones):
             text += " Effects are set from the Effects page."
-        if any(z.get("role") == "power" or z["id"] == "power" for z in zones):
+        if any(z.get("role") in ("power", "power-battery") or z["id"] == "power" for z in zones):
             text += " Reprogramming the power button takes about 2 s (the spinner turns meanwhile)."
         group = Adw.PreferencesGroup(title=title, description=text)
         self.add(group)

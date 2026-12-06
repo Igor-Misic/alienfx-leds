@@ -92,14 +92,6 @@ def _control(kind, target=(0x00, 0xFF)):
     return _elc(0x03, 0x21, 0x00, kind, *target)
 
 
-def elc_zone_colors(pairs):
-    """Static colors for the non-power zones, sent as static actions.
-    setOneColor (0x27) does not replace a zone's action list: on an m17 R4 an
-    effect kept running after its zone was set to a plain color.
-    pairs: [(zone_id, (r, g, b))]."""
-    return elc_zone_effects([(zid, {"name": "static", "c1": rgb}) for zid, rgb in pairs])
-
-
 # Chassis actions (AlienFX-SDK SetV4Action): colorSel 0x23 on a light index,
 # then colorSet 0x24 with up to 3 actions of 8 bytes, repeated for more:
 #   [type, duration ms (16-bit BE), tempo (16-bit BE), R, G, B]
@@ -115,6 +107,7 @@ def elc_zone_colors(pairs):
 ZONE_EFFECTS = ("static", "pulse", "morph")
 ACTIONS_PER_PACKET = 3
 ELC_COMMAND_TIME = 0.064  # s per command, measured
+ELC_SELECT_MAX = ELC_SIZE - 6  # zone ids in one colorSel (report id + 5 header bytes)
 POWER_SLOWDOWN = 3.0 / 0.42  # measured once, on the m15 R7
 TEMPO_RANGE = (15, 250)  # AWCC: 100..250; OpenRGB goes down to 15 for spectrum
 
@@ -147,10 +140,17 @@ def _color_sets(actions):
 
 
 def elc_zone_effects(items):
-    """Animated non-power zones. items: [(zone_id, effect)]."""
-    out = [_control(0x04), _control(0x01)]
+    """The non-power zones, in one transaction. items: [(zone_id, effect)].
+    Zones with the same actions share one colorSel. Plain colors are static
+    actions: setOneColor (0x27) leaves a running effect in place."""
+    groups = {}
     for zid, effect in items:
-        out += [_elc(0x03, 0x23, 0x01, 0x00, 0x01, zid), *_color_sets(v4_actions(effect))]
+        groups.setdefault(tuple(map(tuple, v4_actions(effect))), []).append(zid)
+    out = [_control(0x04), _control(0x01)]
+    for actions, ids in groups.items():
+        for i in range(0, len(ids), ELC_SELECT_MAX):
+            chunk = ids[i : i + ELC_SELECT_MAX]
+            out += [_elc(0x03, 0x23, 0x01, 0x00, len(chunk), *chunk), *_color_sets(actions)]
     out.append(_control(0x03))
     return out
 

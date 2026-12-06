@@ -251,24 +251,20 @@ class Daemon:
             self.fx_epoch = time.monotonic()  # the play command just ran
             job["zones"] = True  # the other loops follow the new clock
         if job.get("zones"):
-            # index order: the m15 R7 sequence verified on camera, byte for byte
+            # index order, as verified on the m15 R7
             plain = sorted(
                 (z for z in spec.values() if z.get("role") not in POWER_ROLES),
                 key=lambda z: (z["controller"], z.get("index", 0), z.get("mask", 0)),
             )
             by = {c: [z for z in plain if z["controller"] == c] for c in models.CONTROLLERS}
-            first = {z["id"]: self._zone_fx(z["id"], fx[z["id"]], pct, None) for z in by["elc"]}
-            static = [(z["index"], first[z["id"]]["c1"]) for z in by["elc"] if first[z["id"]]["name"] == "static"]
-            animated = [z for z in by["elc"] if first[z["id"]]["name"] != "static"]
-            if static:
-                self.hw.zones(static)
-            if animated:
+            if by["elc"]:
+                first = {z["id"]: self._zone_fx(z["id"], fx[z["id"]], pct, None) for z in by["elc"]}
                 # the loops start once the whole transaction is in (64 ms per command)
-                draft = protocol.elc_zone_effects([(z["index"], first[z["id"]]) for z in animated])
+                draft = protocol.elc_zone_effects([(z["index"], first[z["id"]]) for z in by["elc"]])
                 start = time.monotonic() + len(draft) * protocol.ELC_COMMAND_TIME
                 if not power_loops or self.fx_epoch is None:
                     self.fx_epoch = start
-                self.hw.zone_effects([(z["index"], self._zone_fx(z["id"], fx[z["id"]], pct, start)) for z in animated])
+                self.hw.zone_effects([(z["index"], self._zone_fx(z["id"], fx[z["id"]], pct, start)) for z in by["elc"]])
             if by["legacy"]:
                 self.hw.legacy_zones([(z["mask"], zones[z["id"]]) for z in by["legacy"]])
             if by["wmi"]:

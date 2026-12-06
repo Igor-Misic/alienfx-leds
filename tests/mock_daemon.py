@@ -30,7 +30,7 @@ sys.path.insert(0, str(ROOT / "src"))
 os.environ.setdefault("ALIENFIX_DATA", str(ROOT / "data"))
 os.environ["STATE_DIRECTORY"] = tempfile.mkdtemp(prefix="alienfix-mock-")
 
-from alienfix import daemon, models
+from alienfix import daemon, models, protocol
 
 MODEL = os.environ.get("MOCK_MODEL", "alienware-m15-r7")
 FAST = os.environ.get("MOCK_FAST") == "1"
@@ -84,11 +84,8 @@ class FakeHardware:
     def keyboard_soft_start(self, brightness):
         self._cmd("keyboard: per-key mode for a software effect")
 
-    def zones(self, pairs):
-        self._cmd(f"elc 0x27: {pairs}", len(pairs) + 3)
-
     def zone_effects(self, items):
-        self._cmd(f"elc actions: {[(i, e['name']) for i, e in items]}", 2 * len(items) + 3)
+        self._cmd(f"elc actions: {[(i, e['name']) for i, e in items]}", len(protocol.elc_zone_effects(items)))
 
     def power(self, rgb, effect=None, index=2):
         self._cmd(f"elc power button index {index}: {rgb} {effect and effect['name']}", 32)

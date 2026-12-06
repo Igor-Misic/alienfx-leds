@@ -225,9 +225,6 @@ class Hardware:
         self.kb.send([protocol.kb_brightness(brightness)])
 
     # ---- AW-ELC -------------------------------------------------------------
-    def zones(self, pairs):
-        self.elc.send(protocol.elc_zone_colors(pairs))
-
     def zone_effects(self, items):
         self.elc.send(protocol.elc_zone_effects(items))
 

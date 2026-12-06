@@ -54,11 +54,13 @@ class Protocol(unittest.TestCase):
         states = sorted({r[6] for r in out if r[2] == 0x22})
         self.assertEqual(states, list(range(0x5B, 0x61)))
 
-    def test_zone_colors_group_by_color_and_never_send_ff(self):
+    def test_zone_colors_are_static_actions_and_never_send_ff(self):
         out = protocol.elc_zone_colors([(0, (1, 1, 1)), (1, (1, 1, 1)), (3, (9, 9, 9))])
-        cmds = [r for r in out if r[2] == 0x27]
-        self.assertEqual(len(cmds), 2)
-        self.assertEqual(cmds[0][6:10].hex(" "), "00 02 00 01")
+        self.assertFalse([r for r in out if r[2] == 0x27])  # setOneColor leaves effects running
+        sel = [i for i, r in enumerate(out) if r[2] == 0x23]
+        self.assertEqual([out[i][6] for i in sel], [0, 1, 3])
+        self.assertEqual([out[i + 1][2] for i in sel], [0x24] * 3)
+        self.assertEqual(out[sel[2] + 1][3:11].hex(" "), "00 07 d0 00 fa 09 09 09")
         for r in out:
             self.assertNotEqual(r[1:3], b"\x03\xff")  # 0xFF = flash erase per OpenRGB
 

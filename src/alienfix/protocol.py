@@ -92,16 +92,11 @@ def _control(kind, target=(0x00, 0xFF)):
 
 
 def elc_zone_colors(pairs):
-    """setOneColor (0x27) for the non-power zones, one command per color.
-    pairs: [(zone_id, (r, g, b))]. Measured on the lid logo and rear strip."""
-    by_color = {}
-    for zid, rgb in pairs:
-        by_color.setdefault(tuple(rgb), []).append(zid)
-    out = [_control(0x04), _control(0x01)]
-    for (r, g, b), ids in by_color.items():
-        out.append(_elc(0x03, 0x27, r, g, b, 0x00, len(ids), *ids))
-    out.append(_control(0x03))
-    return out
+    """Static colors for the non-power zones, sent as static actions.
+    setOneColor (0x27) does not replace a zone's action list: on an m17 R4 an
+    effect kept running after its zone was set to a plain color.
+    pairs: [(zone_id, (r, g, b))]."""
+    return elc_zone_effects([(zid, {"name": "static", "c1": rgb}) for zid, rgb in pairs])
 
 
 # Chassis actions (AlienFX-SDK SetV4Action): colorSel 0x23 on a light index,

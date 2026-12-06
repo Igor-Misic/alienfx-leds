@@ -48,6 +48,9 @@
   - `"verified"`: checked on the machine with a camera.
   - `"reported"`: taken from other projects' community mappings.
   - `"untested"`: a generic model built from the controllers found.
+- `zones[].role`, when present: `"power"` (the power button) or
+  `"power-battery"` (the same button's colors on battery; not a separate
+  light).
 - `effects`: the names `SetKeyboardEffect` accepts on this model.
   - On a zone keyboard, every effect runs on the controller, as for the
     chassis zones (see `SetZoneEffect`).

@@ -54,9 +54,10 @@ alienfix zones         # zones of the active model
     power state), which is the only path that moved the m15 R7 power button.
     Use it only for a real power button.
   - `role: "power-battery"` (optional) on a second zone with the same `index`
-    gives the power button its own color on battery: that zone fills the
-    battery states (on battery, battery sleep, critical), the `power` zone the
-    AC states. Without it all states get the `power` zone's color.
+    gives the power button its own color on battery: that zone fills states
+    `0x5E`-`0x60`, the `power` zone `0x5B`-`0x5D` (battery and AC states in
+    AlienFX-SDK order; only `0x5C` on AC and `0x5F` on battery were seen on a
+    machine). Without it all states get the `power` zone's color.
   - `verified: true` only for what you saw with your own eyes. Add a `note` for
     anything partial.
 - `support`: `verified` is reserved for machines checked with a camera or

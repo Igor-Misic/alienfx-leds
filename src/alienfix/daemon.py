@@ -39,7 +39,6 @@ READ_ONLY = {"GetState", "GetLayout", "ListChassis"}
 ALL_IDS = frozenset(range(profile.MAX_ID + 1))
 AUTH_TTL = 30.0
 
-POWER_ROLES = ("power", "power-battery")
 log = logging.getLogger("alienfixd")
 
 
@@ -134,7 +133,8 @@ class Daemon:
         self.model = m
         self.zones = {z["id"]: z for z in m["zones"]}
         self.zone_ids = list(self.zones)
-        self.elc_ids = [z for z in self.zone_ids if self.zones[z]["controller"] == "elc"]  # effect phases
+        # effect phases, one per light: zones on the same index (power, power-battery) are one light
+        self.elc_lights = list(dict.fromkeys(z["index"] for z in m["zones"] if z["controller"] == "elc"))
         self.kb_type = m.get("keyboard", {"type": "none"})["type"]
         log.info("model %s (%s, %s keyboard, %d zones)", m["id"], m["support"], self.kb_type, len(self.zones))
 
@@ -230,11 +230,8 @@ class Daemon:
             spec = dict(self.zones)
         power = [z for z in spec.values() if z.get("role") == "power"]
         on_battery = {z["index"]: z for z in spec.values() if z.get("role") == "power-battery"}
-        power_loops = any(
-            effects.chassis_loop(fx[z["id"]]["name"], fx[z["id"]]["tempo"])
-            for z in spec.values()
-            if z.get("role") in POWER_ROLES
-        )
+        # the AC zone decides: a loop on the battery zone alone does not set the clock
+        power_loops = any(effects.chassis_loop(fx[z["id"]]["name"], fx[z["id"]]["tempo"]) for z in power)
 
         def send_power():
             for z in power:
@@ -253,7 +250,7 @@ class Daemon:
         if job.get("zones"):
             # index order, as verified on the m15 R7
             plain = sorted(
-                (z for z in spec.values() if z.get("role") not in POWER_ROLES),
+                (z for z in spec.values() if z.get("role") not in models.POWER_ROLES),
                 key=lambda z: (z["controller"], z.get("index", 0), z.get("mask", 0)),
             )
             by = {c: [z for z in plain if z["controller"] == c] for c in models.CONTROLLERS}
@@ -284,7 +281,7 @@ class Daemon:
             offset = (start - self.fx_epoch) / loop
         if e["name"] == "rainbow":
             offset += self.zones[zid].get("rainbow_phase", 0)
-        i, n = self.elc_ids.index(zid), len(self.elc_ids)
+        i, n = self.elc_lights.index(self.zones[zid]["index"]), len(self.elc_lights)
         frames = effects.chassis_frames(e["name"], e["c1"], e["c2"], offset, seed=i, place=i / max(1, n - 1))
         frames = [protocol.scale(c, pct) for c in frames or ()]
         if len(frames) == 1:  # gradient: one color per zone
@@ -618,7 +615,7 @@ class Daemon:
         self._changed(keyboard=True, zones=True, power=True)
 
     def _is_power(self, z):
-        return self.zones[z].get("role") in POWER_ROLES
+        return self.zones[z].get("role") in models.POWER_ROLES
 
     def m_SetZoneColor(self, _s, zone, r, g, b):
         z, c = validate.zone(zone, self.zone_ids), validate.color(r, g, b)

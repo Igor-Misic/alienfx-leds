@@ -1,10 +1,12 @@
 """Unit tests without hardware: exact bytes of measured sequences, and the
 validation boundary. Run: python3 -m unittest discover -s tests"""
 
+import importlib.util
 import itertools
 import json
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from typing import ClassVar
@@ -139,6 +141,8 @@ class Profiles(unittest.TestCase):
         p = self.P.validate(json.loads(M15_PROFILE.read_text(encoding="utf-8")), self.T)
         self.assertEqual(len(p["keys"]), 85)
         self.assertNotIn("SPACE", p["keys"])
+        m17 = ROOT / "data/profiles/alienware-m17-r4-qwerty-us.json"
+        self.assertEqual(len(self.P.validate(json.loads(m17.read_text(encoding="utf-8")), self.T)["keys"]), 103)
 
     def test_hostile_profiles_are_rejected(self):
         bad = [
@@ -510,35 +514,76 @@ class Packaging(unittest.TestCase):
             self.assertEqual(pyproject["project"]["version"], alienfix.__version__)
 
 
+def power_colors(out):
+    """{power state: color} from an elc_power sequence."""
+    return {r[6]: tuple(out[i + 2][8:11]) for i, r in enumerate(out) if r[1:3] == b"\x03\x22" and r[4] == 0x01}
+
+
 class PowerButton(unittest.TestCase):
     def test_static_power_color_uses_tempo_1(self):
-        out = protocol.elc_power((1, 2, 3))
-        sets = [r for r in out if r[1:3] == bytes([0x03, 0x24])]
-        self.assertTrue(sets)
-        self.assertTrue(all(r[6:8] == bytes([0x00, protocol.POWER_STATIC_TEMPO]) for r in sets))
+        sets = [r for r in protocol.elc_power((1, 2, 3)) if r[1:3] == b"\x03\x24"]
+        self.assertEqual({r[6:8] for r in sets}, {bytes([0x00, protocol.POWER_STATIC_TEMPO])})
 
     def test_battery_states_get_their_own_color(self):
-        out = protocol.elc_power((1, 2, 3), battery=((9, 8, 7), None))
-        colors = {}
-        for i, r in enumerate(out):
-            if r[1:3] == bytes([0x03, 0x22]) and r[4] == 0x01:  # start of a power state
-                colors[r[6]] = tuple(out[i + 2][8:11])
+        colors = power_colors(protocol.elc_power((1, 2, 3), battery=((9, 8, 7), None)))
         self.assertEqual(
-            {s: c for s, c in colors.items() if s in protocol.BATTERY_STATES},
-            dict.fromkeys(protocol.BATTERY_STATES, (9, 8, 7)),
-        )
-        self.assertEqual(
-            {s: c for s, c in colors.items() if s not in protocol.BATTERY_STATES},
-            dict.fromkeys((0x5B, 0x5C, 0x5D), (1, 2, 3)),
+            colors, {s: (9, 8, 7) if s in protocol.BATTERY_STATES else (1, 2, 3) for s in range(0x5B, 0x61)}
         )
 
     def test_without_battery_zone_all_states_match(self):
-        self.assertEqual(protocol.elc_power((1, 2, 3)), protocol.elc_power((1, 2, 3), battery=None))
+        self.assertEqual(power_colors(protocol.elc_power((1, 2, 3))), dict.fromkeys(range(0x5B, 0x61), (1, 2, 3)))
 
-    def test_power_battery_needs_a_power_zone_on_the_same_index(self):
+    def test_power_battery_needs_one_power_zone_on_its_index(self):
         base = {"id": "x", "name": "X", "support": "reported"}
-        battery = {"id": "b", "label": "B", "controller": "elc", "index": 2, "role": "power-battery"}
-        with self.assertRaises(models.Invalid):
-            models.check({**base, "zones": [battery]})
         power = {"id": "p", "label": "P", "controller": "elc", "index": 2, "role": "power"}
+        battery = {"id": "b", "label": "B", "controller": "elc", "index": 2, "role": "power-battery"}
+        for zones in ([battery], [power, battery, {**battery, "id": "b2"}], [power, {**battery, "index": 3}]):
+            with self.assertRaises(models.Invalid):
+                models.check({**base, "zones": zones})
         models.check({**base, "zones": [power, battery]})
+
+
+@unittest.skipUnless(importlib.util.find_spec("gi"), "the daemon needs PyGObject")
+class ChassisOrder(unittest.TestCase):
+    """The 2 s power sequence goes last, unless the power button sets the loop clock."""
+
+    def sent(self, **effects_by_zone):
+        from alienfix import daemon
+
+        class Hw:
+            def __init__(self):
+                self.calls = []
+
+            def presence(self):
+                return {"usb": ()}
+
+            def zone_effects(self, items):
+                self.calls.append("zones")
+
+            def power(self, *a, **kw):
+                self.calls.append("power")
+
+        d = daemon.Daemon.__new__(daemon.Daemon)
+        d.hw, d.models, d.model_path, d.fx_epoch = Hw(), models.load(ROOT / "data/models"), Path("/nonexistent"), None
+        d.dmi_product = lambda: "Alienware m17 R4"
+        d._load_model()
+        d.lock = threading.Lock()
+        with tempfile.TemporaryDirectory() as tmp:
+            d.state = State(Path(tmp) / "s.json", [], d.zone_ids)
+            for zid, name in effects_by_zone.items():
+                d.state.data["zone_effects"][zid]["name"] = name
+            d._apply_chassis({"power": True, "zones": True})
+        return d.hw.calls, d
+
+    def test_static_power_button_goes_last(self):
+        self.assertEqual(self.sent()[0], ["zones", "power"])
+
+    def test_looping_power_button_goes_first(self):
+        self.assertEqual(self.sent(power="breathing")[0], ["power", "zones"])
+
+    def test_loop_on_battery_alone_does_not_set_the_clock(self):
+        self.assertEqual(self.sent(**{"power-battery": "breathing"})[0], ["zones", "power"])
+
+    def test_battery_zone_shares_the_power_button_light(self):
+        d = self.sent()[1]
+        self.assertEqual(d.elc_lights, [2, 3, 0, 1])

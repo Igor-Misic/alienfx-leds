@@ -6,7 +6,7 @@
  ],
  "layout": "us",
  "verified": false,
- "note": "Derived from the alienfx-tools community map for 0d62:1a1c (20 x 7 grid): key sizes are grid cells, not measured. The arrow cluster is half height (Page Up, Up, Page Down above Left, Down, Right), as in that grid. Macro keys A-D come from the same map and were not checked on an m17 R4.",
+ "note": "Derived from the alienfx-tools community map for 0d62:1a1c (20 x 7 grid): key sizes are grid cells, not measured. The arrow cluster is half height (Page Up, Up, Page Down above Left, Down, Right), as in that grid. Macro keys A-D come from the same map; only A was checked on an m17 R4.",
  "width": 20.0,
  "height": 5.5,
  "no_led": [],

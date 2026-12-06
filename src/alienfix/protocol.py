@@ -32,6 +32,7 @@ TEMPO_MIN, TEMPO_MAX = 1, 30  # period: wave loops in ~0.6 s x tempo
 # programs all six and so do we, so it keeps its color when asleep/off.
 POWER_STATES = (0x5B, 0x5C, 0x5D, 0x5E, 0x5F, 0x60)
 POWER_INDEX = 2  # m15 R7, measured: only index 2 moves the button
+POWER_STATIC_TEMPO = 1  # see _power_color_sets
 # Which ELC index lights what is per model (data/models/). On the m15 R7,
 # measured with a camera: 3 = lid logo, 0 and 1 = the two rear-strip channels.
 
@@ -158,12 +159,24 @@ def elc_zone_effects(items):
     return out
 
 
+def _power_color_sets(rgb, effect):
+    actions = v4_actions(effect or {"name": "static", "c1": rgb}, POWER_SLOWDOWN)
+    if len(actions) == 1 and actions[0][0] == 0x00:
+        # Measured on an Alienware m17 R4 (camera and eye): in a power state the
+        # controller replays a static action as a loop that fades in from its
+        # built-in teal, drawn as a blue/color flicker; the loop lasts about
+        # 52 ms per tempo unit (250 -> 13 s). Tempo 1 makes it solid. Effects
+        # already stay at tempo <= 35 through POWER_SLOWDOWN. Never send tempo 0.
+        actions = [[*actions[0][:3], 0x00, POWER_STATIC_TEMPO, *actions[0][5:]]]
+    return _color_sets(actions)
+
+
 def elc_power(rgb, effect=None, index=POWER_INDEX):
     """Program the power button for every power state (32 commands, ~2 s:
     the controller takes 64 ms per command; 6 more for a 6-keyframe loop).
     Static color measured at 13:50; effects reuse the same frame, not
     camera-verified."""
-    color_sets = _color_sets(v4_actions(effect or {"name": "static", "c1": rgb}, POWER_SLOWDOWN))
+    color_sets = _power_color_sets(rgb, effect)
     out = [_control(0x03)]
     for state in POWER_STATES:
         out += [

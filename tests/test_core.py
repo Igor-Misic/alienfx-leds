@@ -505,3 +505,11 @@ class Packaging(unittest.TestCase):
 
             pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
             self.assertEqual(pyproject["project"]["version"], alienfix.__version__)
+
+
+class PowerButton(unittest.TestCase):
+    def test_static_power_color_uses_tempo_1(self):
+        out = protocol.elc_power((1, 2, 3))
+        sets = [r for r in out if r[1:3] == bytes([0x03, 0x24])]
+        self.assertTrue(sets)
+        self.assertTrue(all(r[6:8] == bytes([0x00, protocol.POWER_STATIC_TEMPO]) for r in sets))

@@ -235,16 +235,21 @@ class Daemon:
             for z in spec.values()
             if z.get("role") in POWER_ROLES
         )
-        if job.get("power"):
+
+        def send_power():
             for z in power:
                 b = on_battery.get(z["index"])
                 battery = (zones[b["id"]], self._zone_fx(b["id"], fx[b["id"]], pct, None)) if b else None
                 self.hw.power(
                     zones[z["id"]], self._zone_fx(z["id"], fx[z["id"]], pct, None), index=z["index"], battery=battery
                 )
-            if power_loops:
-                self.fx_epoch = time.monotonic()  # the play command just ran
-                job["zones"] = True  # the other loops follow the new clock
+
+        # The power sequence takes ~2 s. It goes first only when it sets the
+        # clock of the other loops; otherwise last, so the other zones react at once.
+        if job.get("power") and power_loops:
+            send_power()
+            self.fx_epoch = time.monotonic()  # the play command just ran
+            job["zones"] = True  # the other loops follow the new clock
         if job.get("zones"):
             # index order: the m15 R7 sequence verified on camera, byte for byte
             plain = sorted(
@@ -268,6 +273,8 @@ class Daemon:
                 self.hw.legacy_zones([(z["mask"], zones[z["id"]]) for z in by["legacy"]])
             if by["wmi"]:
                 self.hw.wmi_zones([(z["index"], zones[z["id"]]) for z in by["wmi"]])
+        if job.get("power") and not power_loops:
+            send_power()
 
     def _zone_fx(self, zid, e, pct, start):
         """The effect sent for one ELC zone, scaled to the brightness. start:

@@ -37,7 +37,7 @@ Per-key colors, effects, a typing ripple, and a toggle in GNOME Quick Settings, 
 | | |
 |---|---|
 | ⌨️ **Per-key colors** | The keyboard drawn to scale from its real geometry. Click or Ctrl/Shift-click keys, pick a color, apply. |
-| 🌈 **Effects** | 5 firmware effects (breathing, wave, pulse, two-color pulse, sweep) plus 5 rendered by the service (rainbow, spectrum, color morph, starlight, gradient). One effect can go to any mix of keyboard and chassis lights. |
+| 🌈 **Effects** | 5 firmware effects (breathing, wave, pulse, two-color pulse, sweep) plus 6 rendered by the service (rainbow, spectrum, color morph, starlight, matrix rain, gradient). One effect can go to any mix of keyboard and chassis lights. |
 | 💡 **Chassis lights** | Power button, lid logo, rear lights: the same effects as the keyboard (rainbow, breathing, wave…), run by the chassis controller itself and in step with the keyboard. The power button keeps its color asleep and off. |
 | 💧 **Typing ripple** | A ring of color from every key you press, over the current effect or a plain color. Adjustable color and speed (2 to 40 keys per second). |
 | 🎛️ **Quick Settings** | On/off, brightness, presets and the ripple, straight from the GNOME panel. |

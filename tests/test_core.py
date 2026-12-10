@@ -210,6 +210,38 @@ class Effects(unittest.TestCase):
         self.assertGreater(f[0][0], f[2][0])
         self.assertLess(f[0][2], f[2][2])
 
+    def test_matrix_drop_falls_with_a_fading_trail(self):
+        col = {v: (3.0, float(v)) for v in range(6)}  # one column, rows 0..5
+        m, green, black = self.E.Matrix(seed=1), (0, 255, 0), (0, 0, 0)
+        speed = 6 / self.E.period(5)  # top to bottom in one period
+        m.drops = [(3.0, 0.0)]
+        m.last = t = (m.LEAD + 2) / speed  # the head is on row 2; no new drops (dt = 0)
+        f = m(col, 16, t, 5, green, black)
+        self.assertEqual(f[2][1], 255)  # the head: full c1, toward white
+        self.assertGreater(f[2][0], 0)
+        self.assertTrue(black < f[1] < green)  # trail above the head, plain c1 fading
+        self.assertEqual(f[1][0], 0)
+        self.assertEqual((f[3], f[4]), (black, black))  # not reached yet
+        m.last = t = (m.LEAD + 4.5) / speed
+        f = m(col, 16, t, 5, green, black)
+        self.assertEqual((f[0], f[1]), (black, black))  # trail has passed
+        self.assertTrue(f[3] < f[4])
+
+    def test_matrix_on_a_zone_is_one_drop_per_loop(self):
+        green, black = (0, 255, 0), (0, 0, 0)
+        frames = self.E.chassis_frames("matrix", green, black)
+        self.assertEqual(frames[0], green)  # on the shared clock: flashes at the start of the loop
+        self.assertEqual((len(frames), frames.count(black)), (6, 3))
+        self.assertEqual(self.E.chassis_loop("matrix", 5), self.E.period(5))  # a drop's fall
+
+    def test_matrix_drops_one_under_the_power_button_each_period(self):
+        pos = {0: (0.5, 0.25), 1: (19.5, 0.25)}
+        m, p = self.E.Matrix(seed=1), self.E.period(5)
+        m.DENSITY = 0  # only the synced drops
+        for t in (0.0, p * 0.5, p * 1.01):
+            m(pos, 20, t, 5, (0, 255, 0), (0, 0, 0))
+        self.assertEqual([round(s, 6) for u, s in m.drops if u == 19.5], [0.0, round(p, 6)])
+
     def test_every_keyboard_effect_can_be_redrawn(self):
         for name in validate.EFFECTS:
             if name == "static":

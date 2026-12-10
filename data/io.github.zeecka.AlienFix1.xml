@@ -64,7 +64,7 @@
 
     <!-- Keyboard effect. Per-key keyboard: hardware (firmware) static,
          breathing, wave, pulse, mixpulse, nightrider; software (rendered by
-         the daemon) rainbow, spectrum, morph, starlight, gradient. Zone
+         the daemon) rainbow, spectrum, morph, starlight, matrix, gradient. Zone
          keyboard: the names GetLayout lists in "effects" (run by the
          controller). tempo 1..30 (period, larger = slower; wave period is
          about 0.6 s x tempo). c2 used by wave, mixpulse and morph. -->

@@ -76,7 +76,7 @@
 |---|---|
 | `SetKeyboardColor(yyy)` | Whole keyboard in one color. Per-key: static mode. Zone keyboard: every keyboard zone. |
 | `SetKeys(a(yyyy))` | Per-key colors (`id, r, g, b`); ids must be in the key map. Per-key keyboards only. |
-| `SetKeyboardEffect(s name, y tempo, (yyy) c1, (yyy) c2)` | See `effects` above. Per-key keyboards get 6 firmware effects plus 5 effects rendered by the daemon (rainbow, spectrum, morph, starlight, gradient). Tempo 1..30 is a period: higher is slower. |
+| `SetKeyboardEffect(s name, y tempo, (yyy) c1, (yyy) c2)` | See `effects` above. Per-key keyboards get 6 firmware effects plus 6 effects rendered by the daemon (rainbow, spectrum, morph, starlight, matrix, gradient). Tempo 1..30 is a period: higher is slower. |
 | `SetBrightness(y)` | 0..100. Keyboard: hardware dimmer. Zones: color scaling. |
 | `SetZoneColor(s zone, y r, y g, y b)` | Static color for one zone. |
 | `SetZoneEffect(s zone, s name, y tempo, (yyy) c1, (yyy) c2)` | `name` must be in that zone's `effects`. AW-ELC zones take every keyboard effect: static, pulse and morph (c1 → c2) are the controller's own actions; the others are sent once as a loop of 6 colors the controller morphs through by itself. All zones run on one clock, shared with the keyboard's software effects (rainbow, spectrum, morph, breathing, starlight): at any instant every zone shows the color of the keyboard's right edge. A zone's `rainbow_phase` in the model shifts it around the hue wheel on the rainbow (the m15 R7 rear B runs opposite). Legacy and WMI zones take static only. |

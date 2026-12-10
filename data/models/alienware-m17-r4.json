@@ -5,6 +5,7 @@
   "Alienware m17 R4"
  ],
  "support": "reported",
+ "power_slowdown": 1,
  "source": "Chassis zones and power states measured with a camera on an Alienware m17 R4. Key map converted from alienfx-tools devices.csv @ f31abb5 (MIT) for 0d62:1a1c and spot-checked. See docs/m17-r4.md.",
  "keyboard": {
   "type": "per-key",

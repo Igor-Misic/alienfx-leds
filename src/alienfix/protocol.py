@@ -110,7 +110,8 @@ ZONE_EFFECTS = ("static", "pulse", "morph")
 ACTIONS_PER_PACKET = 3
 ELC_COMMAND_TIME = 0.064  # s per command, measured
 ELC_SELECT_MAX = ELC_SIZE - 6  # zone ids in one colorSel (report id + 5 header bytes)
-POWER_SLOWDOWN = 3.0 / 0.42  # measured once, on the m15 R7
+POWER_SLOWDOWN = 3.0 / 0.42  # measured once, on the m15 R7; a model can set its own (power_slowdown)
+POWER_MAX_TEMPO = 35  # what POWER_SLOWDOWN gives anyway; morph is clean at 30 on the m17 R4
 TEMPO_RANGE = (15, 250)  # AWCC: 100..250; OpenRGB goes down to 15 for spectrum
 
 
@@ -157,21 +158,23 @@ def elc_zone_effects(items):
     return out
 
 
-def _power_color_sets(rgb, effect):
-    actions = v4_actions(effect or {"name": "static", "c1": rgb}, POWER_SLOWDOWN)
+def _power_color_sets(rgb, effect, slowdown):
+    actions = v4_actions(effect or {"name": "static", "c1": rgb}, slowdown)
     if len(actions) == 1 and actions[0][0] == 0x00:  # static: see POWER_STATIC_TEMPO
         actions[0][3:5] = 0x00, POWER_STATIC_TEMPO
+    for a in actions:
+        a[3:5] = 0x00, min(POWER_MAX_TEMPO, a[3] << 8 | a[4])
     return _color_sets(actions)
 
 
-def elc_power(rgb, effect=None, index=POWER_INDEX, battery=None, sleep=None):
+def elc_power(rgb, effect=None, index=POWER_INDEX, battery=None, sleep=None, slowdown=POWER_SLOWDOWN):
     """Program the power button for every power state (32 commands, ~2 s:
     the controller takes 64 ms per command; 6 more for a 6-keyframe loop).
     The sequence was measured on camera on the m15 R7; effects reuse it."""
-    ac_sets = _power_color_sets(rgb, effect)
+    ac_sets = _power_color_sets(rgb, effect, slowdown)
     # battery, sleep: (rgb, effect) for the battery / sleep states; None = as awake on AC
-    battery_sets = _power_color_sets(*battery) if battery else ac_sets
-    sleep_sets = _power_color_sets(*sleep) if sleep else None
+    battery_sets = _power_color_sets(*battery, slowdown) if battery else ac_sets
+    sleep_sets = _power_color_sets(*sleep, slowdown) if sleep else None
     out = [_control(0x03)]
     for state in POWER_STATES:
         if sleep_sets and state in SLEEP_STATES:

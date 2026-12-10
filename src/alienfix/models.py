@@ -91,6 +91,9 @@ def check(m):
             raise Invalid(f"{m['id']}/{z['id']}: {role} needs one power zone on its index, and only one")
         if z.get("role") in POWER_ROLES and z["controller"] != "elc":
             raise Invalid(f"{m['id']}/{z['id']}: power role needs the elc controller")
+    s = m.get("power_slowdown", 1)  # power-state steps run this many times slower than sent
+    if isinstance(s, bool) or not isinstance(s, (int, float)) or not 0.1 <= s <= 20:
+        raise Invalid(f"{m['id']}: power_slowdown")
     if not all(isinstance(u, str) and USB_RE.match(u) for u in m.get("usb", [])):
         raise Invalid(f"{m['id']}: usb")
     if kb["type"] == "zones" and not any(z.get("group") == "keyboard" for z in zones):

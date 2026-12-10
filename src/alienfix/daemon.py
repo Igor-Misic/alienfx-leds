@@ -239,11 +239,14 @@ class Daemon:
                     return zones[z["id"]], self._zone_fx(z["id"], fx[z["id"]], pct, None)
             return None
 
+        slowdown = self.model.get("power_slowdown")
+
         def send_power():
             for z in power:
                 i = z["index"]
                 ac = zones[z["id"]], self._zone_fx(z["id"], fx[z["id"]], pct, None)
-                self.hw.power(*ac, index=i, battery=colors("power-battery", i), sleep=colors("power-sleep", i))
+                battery, sleep = colors("power-battery", i), colors("power-sleep", i)
+                self.hw.power(*ac, index=i, battery=battery, sleep=sleep, slowdown=slowdown)
 
         # The power sequence takes ~2 s. It goes first only when it sets the
         # clock of the other loops; otherwise last, so the other zones react at once.

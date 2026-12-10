@@ -537,6 +537,15 @@ class PowerButton(unittest.TestCase):
             {0x5B: (0, 0, 0), 0x5C: (1, 2, 3), 0x5D: (1, 2, 3), 0x5E: (0, 0, 0), 0x5F: (9, 8, 7), 0x60: (9, 8, 7)},
         )
 
+    def test_power_slowdown_is_per_model_and_tempo_stays_low(self):
+        fx = {"name": "morph", "tempo": 5, "c1": (1, 2, 3), "c2": (4, 5, 6), "loop": 4.0}
+        for slowdown, ms in ((protocol.POWER_SLOWDOWN, round(2000 / protocol.POWER_SLOWDOWN)), (1, 2000)):
+            sets = [r for r in protocol.elc_power((1, 2, 3), fx, slowdown=slowdown) if r[1:3] == b"\x03\x24"]
+            self.assertEqual({r[4] << 8 | r[5] for r in sets}, {ms})  # each of the 2 steps: half the loop
+            self.assertLessEqual(max(r[7] for r in sets), protocol.POWER_MAX_TEMPO)
+        with self.assertRaises(models.Invalid):
+            models.check({"id": "x", "name": "X", "support": "reported", "power_slowdown": 0})
+
     def test_without_battery_zone_all_states_match(self):
         self.assertEqual(power_colors(protocol.elc_power((1, 2, 3))), dict.fromkeys(range(0x5B, 0x61), (1, 2, 3)))
 

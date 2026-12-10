@@ -61,6 +61,9 @@ alienfix zones         # zones of the active model
   - `role: "power-sleep"` (optional), likewise: the color while asleep,
     states `0x5B` and `0x5E`. Black turns the button off in sleep. Without it
     the button keeps its awake color.
+  - `power_slowdown` (optional, model level): how many times slower than sent
+    the power button runs its steps. Default 7.14, measured on the m15 R7;
+    the m17 R4 runs them at the time sent (1).
   - `verified: true` only for what you saw with your own eyes. Add a `note` for
     anything partial.
 - `support`: `verified` is reserved for machines checked with a camera or

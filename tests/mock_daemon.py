@@ -87,7 +87,7 @@ class FakeHardware:
     def zone_effects(self, items):
         self._cmd(f"elc actions: {[(i, e['name']) for i, e in items]}", len(protocol.elc_zone_effects(items)))
 
-    def power(self, rgb, effect=None, index=2, battery=None, sleep=None):
+    def power(self, rgb, effect=None, index=2, battery=None, sleep=None, slowdown=None):
         name = effect and effect["name"]
         self._cmd(f"elc power button index {index}: {rgb} {name}, battery {battery}, sleep {sleep}", 32)
 

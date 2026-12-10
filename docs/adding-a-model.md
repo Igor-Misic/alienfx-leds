@@ -58,6 +58,9 @@ alienfix zones         # zones of the active model
     `0x5E`-`0x60`, the `power` zone `0x5B`-`0x5D` (battery and AC states in
     AlienFX-SDK order; only `0x5C` on AC and `0x5F` on battery were seen on a
     machine). Without it all states get the `power` zone's color.
+  - `role: "power-sleep"` (optional), likewise: the color while asleep,
+    states `0x5B` and `0x5E`. Black turns the button off in sleep. Without it
+    the button keeps its awake color.
   - `verified: true` only for what you saw with your own eyes. Add a `note` for
     anything partial.
 - `support`: `verified` is reserved for machines checked with a camera or

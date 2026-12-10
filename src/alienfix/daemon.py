@@ -133,7 +133,7 @@ class Daemon:
         self.model = m
         self.zones = {z["id"]: z for z in m["zones"]}
         self.zone_ids = list(self.zones)
-        # effect phases, one per light: zones on the same index (power, power-battery) are one light
+        # effect phases, one per light: zones on the same index (power, power-battery, ...) are one light
         self.elc_lights = list(dict.fromkeys(z["index"] for z in m["zones"] if z["controller"] == "elc"))
         self.kb_type = m.get("keyboard", {"type": "none"})["type"]
         log.info("model %s (%s, %s keyboard, %d zones)", m["id"], m["support"], self.kb_type, len(self.zones))
@@ -229,17 +229,21 @@ class Daemon:
                 fx = {z: {**e, "name": "static"} for z, e in fx.items()}
             spec = dict(self.zones)
         power = [z for z in spec.values() if z.get("role") == "power"]
-        on_battery = {z["index"]: z for z in spec.values() if z.get("role") == "power-battery"}
-        # the AC zone decides: a loop on the battery zone alone does not set the clock
+        # the AC zone decides: a loop on the battery or sleep zone alone does not set the clock
         power_loops = any(effects.chassis_loop(fx[z["id"]]["name"], fx[z["id"]]["tempo"]) for z in power)
+
+        def colors(role, index):
+            """(rgb, effect) of the zone with this role on the power button's index, or None."""
+            for z in spec.values():
+                if z.get("role") == role and z["index"] == index:
+                    return zones[z["id"]], self._zone_fx(z["id"], fx[z["id"]], pct, None)
+            return None
 
         def send_power():
             for z in power:
-                b = on_battery.get(z["index"])
-                battery = (zones[b["id"]], self._zone_fx(b["id"], fx[b["id"]], pct, None)) if b else None
-                self.hw.power(
-                    zones[z["id"]], self._zone_fx(z["id"], fx[z["id"]], pct, None), index=z["index"], battery=battery
-                )
+                i = z["index"]
+                ac = zones[z["id"]], self._zone_fx(z["id"], fx[z["id"]], pct, None)
+                self.hw.power(*ac, index=i, battery=colors("power-battery", i), sleep=colors("power-sleep", i))
 
         # The power sequence takes ~2 s. It goes first only when it sets the
         # clock of the other loops; otherwise last, so the other zones react at once.

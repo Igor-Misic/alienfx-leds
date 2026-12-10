@@ -530,6 +530,13 @@ class PowerButton(unittest.TestCase):
             colors, {s: (9, 8, 7) if s in protocol.BATTERY_STATES else (1, 2, 3) for s in range(0x5B, 0x61)}
         )
 
+    def test_sleep_states_get_their_own_color(self):
+        colors = power_colors(protocol.elc_power((1, 2, 3), battery=((9, 8, 7), None), sleep=((0, 0, 0), None)))
+        self.assertEqual(
+            colors,
+            {0x5B: (0, 0, 0), 0x5C: (1, 2, 3), 0x5D: (1, 2, 3), 0x5E: (0, 0, 0), 0x5F: (9, 8, 7), 0x60: (9, 8, 7)},
+        )
+
     def test_without_battery_zone_all_states_match(self):
         self.assertEqual(power_colors(protocol.elc_power((1, 2, 3))), dict.fromkeys(range(0x5B, 0x61), (1, 2, 3)))
 
@@ -537,10 +544,17 @@ class PowerButton(unittest.TestCase):
         base = {"id": "x", "name": "X", "support": "reported"}
         power = {"id": "p", "label": "P", "controller": "elc", "index": 2, "role": "power"}
         battery = {"id": "b", "label": "B", "controller": "elc", "index": 2, "role": "power-battery"}
-        for zones in ([battery], [power, battery, {**battery, "id": "b2"}], [power, {**battery, "index": 3}]):
+        sleep = {**battery, "id": "s", "role": "power-sleep"}
+        for zones in (
+            [battery],
+            [power, battery, {**battery, "id": "b2"}],
+            [power, {**battery, "index": 3}],
+            [sleep],
+            [power, sleep, {**sleep, "id": "s2"}],
+        ):
             with self.assertRaises(models.Invalid):
                 models.check({**base, "zones": zones})
-        models.check({**base, "zones": [power, battery]})
+        models.check({**base, "zones": [power, battery, sleep]})
 
 
 @unittest.skipUnless(importlib.util.find_spec("gi"), "the daemon needs PyGObject")
@@ -583,6 +597,13 @@ class ChassisOrder(unittest.TestCase):
 
     def test_loop_on_battery_alone_does_not_set_the_clock(self):
         self.assertEqual(self.sent(**{"power-battery": "breathing"})[0], ["zones", "power"])
+
+    def test_sleep_zone_reaches_the_power_button(self):
+        d = self.sent()[1]
+        d.hw.power = lambda *a, **kw: d.hw.calls.append(kw)
+        d.state.data["zones"]["power-sleep"] = [0, 0, 0]
+        d._apply_chassis({"power": True})
+        self.assertEqual(d.hw.calls[-1]["sleep"][0], (0, 0, 0))
 
     def test_battery_zone_shares_the_power_button_light(self):
         d = self.sent()[1]

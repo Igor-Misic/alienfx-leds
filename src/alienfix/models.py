@@ -40,7 +40,8 @@ ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
 MAX_ZONES = 32
 MAX_INDEX = {"elc": 31, "wmi": 7}
 USB_RE = re.compile(r"^[0-9a-f]{4}:[0-9a-f]{4}$")
-POWER_ROLES = ("power", "power-battery")  # power-battery: the power zone's colors on battery
+# power-battery / power-sleep: the power zone's colors on battery / asleep
+POWER_ROLES = ("power", "power-battery", "power-sleep")
 
 
 def check(m):
@@ -85,10 +86,9 @@ def check(m):
         if z.get("role") not in (None, *POWER_ROLES):
             raise Invalid(f"{m['id']}/{z['id']}: role")
         same_index = [o.get("role") for o in zones if o.get("index") == z.get("index")]
-        if z.get("role") == "power-battery" and (
-            same_index.count("power") != 1 or same_index.count("power-battery") != 1
-        ):
-            raise Invalid(f"{m['id']}/{z['id']}: power-battery needs one power zone on its index, and only one")
+        role = z.get("role")
+        if role in POWER_ROLES[1:] and (same_index.count("power") != 1 or same_index.count(role) != 1):
+            raise Invalid(f"{m['id']}/{z['id']}: {role} needs one power zone on its index, and only one")
         if z.get("role") in POWER_ROLES and z["controller"] != "elc":
             raise Invalid(f"{m['id']}/{z['id']}: power role needs the elc controller")
     if not all(isinstance(u, str) and USB_RE.match(u) for u in m.get("usb", [])):

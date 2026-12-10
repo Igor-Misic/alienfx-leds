@@ -34,6 +34,16 @@
    "note": "Static color verified on camera on battery (state 0x5F)."
   },
   {
+   "id": "power-sleep",
+   "label": "Power button asleep",
+   "controller": "elc",
+   "index": 2,
+   "role": "power-sleep",
+   "group": "chassis",
+   "verified": true,
+   "note": "Black in the sleep states (0x5B, 0x5E) turned the button off while asleep."
+  },
+  {
    "id": "lid",
    "label": "Lid alien logo",
    "controller": "elc",

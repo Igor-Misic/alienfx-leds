@@ -170,13 +170,15 @@ alienfix zone lid pulse --tempo 6 '#ff0000'      # zone ids from `alienfix zones
 alienfix zone rear0 rainbow --tempo 8            # any effect works on AW-ELC zones
 alienfix model dell-g15-5520 | auto
 alienfix brightness 60 | on | off
-alienfix eq [--source NAME]                      # keyboard equalizer from the microphone, Ctrl+C stops
+alienfix eq [--speakers | --source NAME]         # keyboard equalizer, Ctrl+C stops
 ```
 
 Tempo goes from 1 to 30; higher is slower.
 
 `alienfix eq` turns the per-key keyboard into an equalizer: low notes on the
-left, high on the right, each bar growing from the row nearest you. It needs
+left, high on the right, each bar growing from the row nearest you. It listens
+to the microphone, or with `--speakers` to what the laptop plays (all the
+bass, no room noise). It needs
 `numpy` and `parec` (`pulseaudio-utils`), and runs in your session, since the
 service has no audio access. The power button cannot follow it: the
 controller only takes a new power-button program every ~2 s, and stores each

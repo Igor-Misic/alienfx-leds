@@ -1,8 +1,9 @@
-"""Keyboard equalizer: the microphone's spectrum as bars, low notes on the
-left, high notes on the right, drawn through live mode (alienfix eq).
+"""Keyboard equalizer: the spectrum of the microphone, or of what the laptop
+plays, as bars: low notes on the left, high notes on the right, drawn through
+live mode (alienfix eq).
 
 Runs in the user's session (the service has no audio access): parec reads
-the default microphone, numpy splits it into bands, LiveFrame lights them.
+the sound, numpy splits it into bands, LiveFrame lights them.
 """
 
 import itertools
@@ -16,7 +17,7 @@ PEAK_FALL, FLOOR_RISE = 4.0, 2.0  # dB/s: each band follows its own loudness
 MIN_SPAN = 20.0  # dB from a band's floor to a full bar
 SMOOTH = 0.4  # share of each new frame in a band's level: evens out noise flicker
 NOISE_GATE = 6.0  # dB above a band's noise floor before its bar moves
-SILENCE_DBFS = -60.0  # quieter than this overall: nothing to show
+SILENCE_DBFS = -75.0  # quieter than this overall: nothing to show
 FALL = 2.5  # bar heights per second: bars drop slowly, rise at once
 GREEN, YELLOW, RED, BLACK = (0, 255, 0), (255, 200, 0), (255, 0, 0), (0, 0, 0)
 
@@ -82,7 +83,11 @@ def frame(bands, bars):
 
 
 def run(call, layout, source=None, n=20):
-    """Until Ctrl+C. call: the CLI's D-Bus call(method, sig, *args)."""
+    """Until Ctrl+C. call: the CLI's D-Bus call(method, sig, *args).
+    source: a PulseAudio/PipeWire source name, "speakers" for what the
+    laptop plays (the default output's monitor), None for the microphone."""
+    if source == "speakers":
+        source = subprocess.check_output(["pactl", "get-default-sink"], text=True).strip() + ".monitor"
     bands = key_bands(layout["keys"], layout["chassis"]["width"], n)
     cmd = ["parec", "--raw", "--format=s16le", f"--rate={RATE}", "--channels=1", "--latency-msec=30"]
     mic = subprocess.Popen([*cmd, *(["--device", source] if source else [])], stdout=subprocess.PIPE)

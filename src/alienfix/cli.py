@@ -10,7 +10,7 @@ alienfix zone lid pulse [--tempo 6] [#c1] [#c2]   any effect: rainbow, breathing
 alienfix models                       the model catalog (* = active)
 alienfix model dell-g15-5520 | auto   use that model's lighting map
 alienfix on | off
-alienfix eq [--source NAME]           keyboard equalizer from the microphone (Ctrl+C stops)
+alienfix eq [--speakers | --source NAME]   keyboard equalizer: microphone, or what plays (Ctrl+C stops)
 """
 
 import functools
@@ -137,7 +137,8 @@ def main(argv=None):
     elif cmd == "eq":
         from . import eq  # needs numpy and parec; only this command does
 
-        eq.run(call, layout(), rest[1] if rest[:1] == ["--source"] else None)
+        source = "speakers" if rest[:1] == ["--speakers"] else rest[1] if rest[:1] == ["--source"] else None
+        eq.run(call, layout(), source)
     elif cmd in ("on", "off"):
         call("SetEnabled", "(b)", cmd == "on")
     else:

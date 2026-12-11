@@ -1,6 +1,6 @@
-"""Keyboard equalizer: the spectrum of the microphone, or of what the laptop
-plays, as bars: low notes on the left, high notes on the right, drawn through
-live mode (alienfix eq).
+"""Keyboard spectrum analyzer (often called an equalizer): the spectrum of
+the microphone, or of what the laptop plays, as bars: low notes on the left,
+high notes on the right, drawn through live mode (alienfix spectrum).
 
 Runs in the user's session (the service has no audio access): parec reads
 the sound, numpy splits it into bands, LiveFrame lights them.

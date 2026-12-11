@@ -10,7 +10,7 @@ alienfix zone lid pulse [--tempo 6] [#c1] [#c2]   any effect: rainbow, breathing
 alienfix models                       the model catalog (* = active)
 alienfix model dell-g15-5520 | auto   use that model's lighting map
 alienfix on | off
-alienfix eq [--speakers | --source NAME]   keyboard equalizer: microphone, or what plays (Ctrl+C stops)
+alienfix spectrum [--speakers | --source NAME]   spectrum analyzer ("equalizer"; alias: eq), Ctrl+C stops
 """
 
 import functools
@@ -134,11 +134,11 @@ def main(argv=None):
             print(" * generic (nothing matched this machine)")
     elif cmd == "model":
         call("SelectModel", "(s)", "" if rest[0] == "auto" else rest[0])
-    elif cmd == "eq":
-        from . import eq  # needs numpy and parec; only this command does
+    elif cmd in ("spectrum", "eq"):
+        from . import spectrum  # needs numpy and parec; only this command does
 
         source = "speakers" if rest[:1] == ["--speakers"] else rest[1] if rest[:1] == ["--source"] else None
-        eq.run(call, layout(), source)
+        spectrum.run(call, layout(), source)
     elif cmd in ("on", "off"):
         call("SetEnabled", "(b)", cmd == "on")
     else:

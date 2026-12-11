@@ -67,7 +67,7 @@ EFFECTS = [
     ("spectrum", "Spectrum cycle", 0),
     ("starlight", "Starlight (stars on background)", 2),
     ("matrix", "Matrix rain (drops on background)", 2),
-    ("spectrum", "Spectrum analyzer (sound)", 0),
+    ("analyzer", "Spectrum analyzer (sound)", 0),  # app only: alienfix spectrum, not a service effect
     ("gradient", "Gradient (left → right)", 2),
 ]
 EFFECT_LABEL = {e: label for e, label, _n in EFFECTS}
@@ -159,6 +159,23 @@ def color_button(rgb):
     button.set_rgba(rgba_from_rgb(rgb))
     button.set_valign(Gtk.Align.CENTER)
     return button
+
+
+def full_names(combo):
+    """The combo row's drop-down list shows each name in full; libadwaita's own
+    list cuts names at about 20 characters."""
+
+    def setup(_f, item):
+        item.set_child(Gtk.Label(xalign=0, wrap=True, max_width_chars=40, margin_top=4, margin_bottom=4))
+
+    def bind(_f, item):
+        item.get_child().set_label(item.get_item().get_string())
+
+    factory = Gtk.SignalListItemFactory()
+    factory.connect("setup", setup)
+    factory.connect("bind", bind)
+    combo.set_list_factory(factory)
+    return combo
 
 
 def plain_row(title, subtitle=None, **kw):
@@ -679,7 +696,7 @@ class EffectsPage(Adw.PreferencesPage):
 
         group = Adw.PreferencesGroup(title="Effect")
         self.add(group)
-        self.combo = Adw.ComboRow(title="Effect")
+        self.combo = full_names(Adw.ComboRow(title="Effect", use_subtitle=True))  # the name below, not cut off
         self.combo.connect("notify::selected", self._on_effect)
         group.add(self.combo)
         self.tempo = Adw.SpinRow.new_with_range(1, 30, 1)
@@ -687,8 +704,12 @@ class EffectsPage(Adw.PreferencesPage):
         self.tempo.set_subtitle("1 to 30: higher is slower (wave loops in ≈ 0.6 s × tempo)")
         self.tempo.set_value(7)
         group.add(self.tempo)
-        self.source = Adw.ComboRow(
-            title="Sound source", model=Gtk.StringList.new([label for _s, label in SPECTRUM_SOURCES])
+        self.source = full_names(
+            Adw.ComboRow(
+                title="Sound source",
+                model=Gtk.StringList.new([label for _s, label in SPECTRUM_SOURCES]),
+                use_subtitle=True,
+            )
         )
         group.add(self.source)
         self.row1, self.c1 = color_row("Color 1", (255, 0, 0))
@@ -696,7 +717,7 @@ class EffectsPage(Adw.PreferencesPage):
         self.row2, self.c2 = color_row("Color 2", (0, 0, 255))
         group.add(self.row2)
         self.how = plain_row("How it runs")
-        self.how.set_subtitle_lines(4)
+        self.how.set_subtitle_lines(0)  # every line, however long
         group.add(self.how)
         self.apply_btn = Gtk.Button(
             label="Apply", halign=Gtk.Align.CENTER, margin_top=18, css_classes=["suggested-action", "pill"]
@@ -724,7 +745,7 @@ class EffectsPage(Adw.PreferencesPage):
         kb = "keyboard" in chosen
         zone_fx = [set(self.zones[t].get("effects", ["static"])) for t in chosen if t != "keyboard"]
         # the spectrum analyzer runs here, not in the service: per-key keyboard alone
-        here = {"spectrum"} if chosen == ["keyboard"] and self.kb_type == "per-key" and spectrum_available() else set()
+        here = {"analyzer"} if chosen == ["keyboard"] and self.kb_type == "per-key" and spectrum_available() else set()
         self.entries = [
             e for e, _l, _n in EFFECTS if (not kb or e in self.available | here) and all(e in fx for fx in zone_fx)
         ]
@@ -746,8 +767,8 @@ class EffectsPage(Adw.PreferencesPage):
         self.row2.set_visible(n >= 2)
         self.row1.set_title({"starlight": "Star color", "matrix": "Rain color"}.get(eid, "Color 1"))
         self.row2.set_title("Background" if eid in ("starlight", "matrix") else "Color 2")
-        self.tempo.set_visible(eid not in ("static", "gradient", "spectrum"))
-        self.source.set_visible(eid == "spectrum")
+        self.tempo.set_visible(eid not in ("static", "gradient", "analyzer"))
+        self.source.set_visible(eid == "analyzer")
         lines = []
         for t in self.targets():
             name = dict(self.targets_spec)[t]
@@ -761,7 +782,7 @@ class EffectsPage(Adw.PreferencesPage):
                 )
                 if eid == "static":
                     how = "whole keyboard, one color"
-                if eid == "spectrum":
+                if eid == "analyzer":
                     how = (
                         "bars from the sound, low notes on the left; runs in the background "
                         "and keeps going after the app closes, until another keyboard color or effect"
@@ -784,7 +805,7 @@ class EffectsPage(Adw.PreferencesPage):
         eid = self._effect_id()
         if eid is None:
             return
-        if eid == "spectrum":
+        if eid == "analyzer":
             spectrum(SPECTRUM_SOURCES[self.source.get_selected()][0])
             return
         if "keyboard" in self.targets():

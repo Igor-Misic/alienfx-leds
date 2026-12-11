@@ -56,6 +56,22 @@ Per-key colors, effects, a typing ripple, and a toggle in GNOME Quick Settings, 
 </tr>
 </table>
 
+### 🟩 Matrix rain
+
+Digital rain on the keyboard: sparse drops fall down the key columns, each
+with a bright head and a fading trail. The power button, lid logo and rear
+lights flash in step, and each time the power button flashes a drop falls
+from it into the keys below.
+
+<p align="center">
+<a href="https://www.youtube.com/shorts/MypNkGsQR8I"><img src="https://i.ytimg.com/vi/MypNkGsQR8I/oar2.jpg" width="260" alt="Matrix rain on an Alienware m17 R4 (video)"></a><br>
+<sub>▶️ <a href="https://www.youtube.com/shorts/MypNkGsQR8I">Watch it on an Alienware m17 R4</a> (YouTube)</sub>
+</p>
+
+```sh
+alienfix effect matrix --tempo 5 '#00ff00' '#000000'    # rain color, background
+```
+
 ## 💻 Supported machines
 
 | Status | Machines |

@@ -10,8 +10,10 @@ alienfix zone lid pulse [--tempo 6] [#c1] [#c2]   any effect: rainbow, breathing
 alienfix models                       the model catalog (* = active)
 alienfix model dell-g15-5520 | auto   use that model's lighting map
 alienfix on | off
+alienfix eq [--source NAME]           keyboard equalizer from the microphone (Ctrl+C stops)
 """
 
+import functools
 import json
 import os
 import sys
@@ -28,11 +30,16 @@ def rgb(s):
     return tuple(int(s[i : i + 2], 16) for i in (0, 2, 4))
 
 
-def call(method, sig=None, *args):  # pylint: disable=keyword-arg-before-vararg
+@functools.cache
+def _conn():
+    """One connection for the whole run: live mode ends when its caller's connection goes."""
     bus = Gio.BusType.SESSION if os.environ.get("ALIENFIX_BUS") == "session" else Gio.BusType.SYSTEM
-    conn = Gio.bus_get_sync(bus, None)
+    return Gio.bus_get_sync(bus, None)
+
+
+def call(method, sig=None, *args):  # pylint: disable=keyword-arg-before-vararg
     try:
-        r = conn.call_sync(
+        r = _conn().call_sync(
             NAME,
             PATH,
             IFACE,
@@ -127,6 +134,10 @@ def main(argv=None):
             print(" * generic (nothing matched this machine)")
     elif cmd == "model":
         call("SelectModel", "(s)", "" if rest[0] == "auto" else rest[0])
+    elif cmd == "eq":
+        from . import eq  # needs numpy and parec; only this command does
+
+        eq.run(call, layout(), rest[1] if rest[:1] == ["--source"] else None)
     elif cmd in ("on", "off"):
         call("SetEnabled", "(b)", cmd == "on")
     else:

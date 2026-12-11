@@ -649,3 +649,39 @@ class ChassisOrder(unittest.TestCase):
     def test_battery_zone_shares_the_power_button_light(self):
         d = self.sent()[1]
         self.assertEqual(d.elc_lights, [2, 3, 0, 1])
+
+
+@unittest.skipUnless(importlib.util.find_spec("numpy"), "the equalizer needs numpy")
+class Equalizer(unittest.TestCase):
+    """alienfix eq: low notes on the left, bars grow from the row nearest the user."""
+
+    KEYS: ClassVar[dict] = {
+        "0": {"u": 0.5, "v": 0.25},  # top left
+        "1": {"u": 0.5, "v": 5.25},  # bottom left
+        "2": {"u": 19.5, "v": 5.25},  # bottom right
+    }
+
+    def setUp(self):
+        from alienfix import eq
+
+        self.eq = eq
+
+    def test_key_bands(self):
+        b = self.eq.key_bands(self.KEYS, 20, 20)
+        self.assertEqual(b, {0: (0, 1.0), 1: (0, 0.0), 2: (19, 0.0)})
+
+    def test_a_low_tone_is_loudest_on_the_left(self):
+        np = self.eq.np
+        t = np.arange(self.eq.WINDOW) / self.eq.RATE
+        for hz, band in ((66, 0), (7500, 19)):  # bands: 60, 76, 97 ... 8000 Hz
+            db = self.eq.band_db(np.sin(2 * np.pi * hz * t), 20)
+            self.assertEqual(int(np.argmax(db)), band, hz)
+
+    def test_bars_light_from_the_bottom_row(self):
+        bands = self.eq.key_bands(self.KEYS, 20, 20)
+        bars = [0.0] * 20
+        bars[0] = 0.5  # half a bar on the left
+        f = {i: c for i, *c in self.eq.frame(bands, bars)}
+        self.assertEqual(f[1], list(self.eq.GREEN))  # bottom left: lit, green
+        self.assertEqual(f[0], [0, 0, 0])  # top left: above the bar
+        self.assertEqual(f[2], [0, 0, 0])  # right: silent band

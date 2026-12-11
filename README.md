@@ -18,6 +18,7 @@ Per-key colors, effects, a typing ripple, and a toggle in GNOME Quick Settings, 
 ![GTK 4 + libadwaita](https://img.shields.io/badge/GTK%204-libadwaita-4A86CF?style=flat-square&logo=gnome&logoColor=white)
 ![GNOME 46–50](https://img.shields.io/badge/GNOME%20Shell-46--50-4A86CF?style=flat-square&logo=gnome&logoColor=white)<br>
 ![Verified: Alienware m15 R7](https://img.shields.io/badge/verified-Alienware%20m15%20R7-2ea44f?style=flat-square)
+![Maintained here: Alienware m17 R4](https://img.shields.io/badge/maintained%20here-Alienware%20m17%20R4-8a2be2?style=flat-square)
 ![49 community models](https://img.shields.io/badge/community%20models-49-orange?style=flat-square)
 ![No raw device access](https://img.shields.io/badge/raw%20HID%20access-none-brightgreen?style=flat-square)
 
@@ -27,6 +28,17 @@ Per-key colors, effects, a typing ripple, and a toggle in GNOME Quick Settings, 
 [Usage](#-usage) ·
 [Security](#-security-model) ·
 [Development](#-development)
+
+</div>
+
+> [!IMPORTANT]
+> **Alienware m17 R4: owned and maintained in this fork.** We maintain the lighting support for the
+> Dell Alienware m17 R4: the per-key keyboard, the power button (with its own colors on battery and
+> asleep), the lid logo and the rear lights. It was mapped and checked with a camera on a real m17 R4;
+> see [docs/m17-r4.md](docs/m17-r4.md). Fixes go upstream to
+> [Zeecka/alienfx-leds](https://github.com/Zeecka/alienfx-leds).
+
+<div align="center">
 
 <img src="docs/app-keyboard.png" width="88%" alt="The Keyboard page on an Alienware m15 R7: every key drawn to scale, lit as a left-to-right rainbow">
 
@@ -77,6 +89,7 @@ alienfix effect matrix --tempo 5 '#00ff00' '#000000'    # rain color, background
 | Status | Machines |
 |---|---|
 | 🟢 **Verified**<br><sub>checked with a camera, key by key and zone by zone</sub> | **Alienware m15 R7**: per-key keyboard, power button, lid logo, rear strip (two channels). See [docs/m15-r7.md](docs/m15-r7.md). |
+| 🟣 **Maintained in this fork** | **Alienware m17 R4**: per-key keyboard, power button (own colors on battery and asleep), lid logo, rear lights (two channels). Chassis lights checked with a camera; key map from the community map, spot-checked. See [docs/m17-r4.md](docs/m17-r4.md). |
 | 🟠 **Reported**<br><sub>community mappings from other projects, not verified here</sub> | **50 models**: m15 R1, R3, R4, R6, m16, m17, m18, x17, Area-51m, Aurora R12, Dell G15 5510–5535, G5, G7, and 2010–2017 machines (M11x, M14x, M17x, M18x, 13, 15, 17, Area-51, Aurora R4). Full list: [docs/supported-models.md](docs/supported-models.md). |
 | ⚪ **Anything else with these controllers** | Detected by its USB HID descriptor. The service builds a generic model with neutral zone names, and a per-key keyboard can be mapped with the blink wizard. |
 
@@ -91,7 +104,7 @@ alienfix effect matrix --tempo 5 '#00ff00' '#000000'    # rain color, background
 | Controller | USB | What it drives |
 |---|---|---|
 | AW-ELC (“API v4”) | `187c:0550`, `187c:0551` | Chassis lights and 4-zone keyboards: static color, pulse, morph, and every other effect as a color loop the controller runs. Power buttons are programmed for every power state. |
-| Darfon per-key keyboard (“API v5”) | `0d62:*`, FEATURE report `0xCC` | Per-key colors, 5 firmware effects, 5 effects rendered by the service, hardware dimmer, live mode, typing ripple. |
+| Darfon per-key keyboard (“API v5”) | `0d62:*`, FEATURE report `0xCC` | Per-key colors, 5 firmware effects, 6 effects rendered by the service, hardware dimmer, live mode, typing ripple. |
 | Legacy AlienFX (“API v2/v3”) | `187c:0511`..`0530` | Zone masks, static color. |
 | Kernel `alienware-wmi` | `rgb_zones` sysfs | Pre-2018 desktops (X51, Alpha): static color. |
 

@@ -677,17 +677,18 @@ class Equalizer(unittest.TestCase):
             db = self.eq.band_db(np.sin(2 * np.pi * hz * t), 20)
             self.assertEqual(int(np.argmax(db)), band, hz)
 
-    def test_steady_noise_stays_dark_and_a_tone_shows(self):
+    def test_quiet_room_is_dark_and_no_bass_means_a_dark_left(self):
         np, eq = self.eq.np, self.eq
-        rng, bars, dt = np.random.default_rng(1), eq.Bars(20), eq.HOP / eq.RATE
-        for _ in range(150):  # ~5 s of a steady hiss
-            out = bars(0.01 * rng.standard_normal(eq.WINDOW), dt)
-        self.assertLess(out.max(), 0.15)
-        t = np.arange(eq.WINDOW) / eq.RATE
-        for _ in range(5):  # a loud 1 kHz tone over the hiss
-            out = bars(0.01 * rng.standard_normal(eq.WINDOW) + 0.3 * np.sin(2 * np.pi * 1000 * t), dt)
-        self.assertGreater(out[int(np.argmax(out))], 0.5)
-        self.assertEqual(int(np.argmax(out)), int(np.argmax(eq.band_db(np.sin(2 * np.pi * 1000 * t), 20))))
+        rng, dt, t = np.random.default_rng(1), eq.HOP / eq.RATE, np.arange(eq.WINDOW) / eq.RATE
+        bars = eq.Bars(20)
+        for _ in range(60):  # room noise at about -85 dBFS
+            out = bars(0.00005 * rng.standard_normal(eq.WINDOW), dt)
+        self.assertEqual(out.max(), 0)
+        bars = eq.Bars(20)
+        for _ in range(30):  # loud mids, a faint bass line 40 dB below
+            out = bars(0.3 * np.sin(2 * np.pi * 1000 * t) + 0.003 * np.sin(2 * np.pi * 66 * t), dt)
+        self.assertGreater(out.max(), 0.9)
+        self.assertEqual(out[0], 0)  # the bass band stays dark
 
     def test_bars_light_from_the_bottom_row(self):
         bands = self.eq.key_bands(self.KEYS, 20, 20)

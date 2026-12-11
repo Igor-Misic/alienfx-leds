@@ -16,10 +16,13 @@ Usage: alienfx-leds [--page keyboard|effects|chassis|ripple|profile]
 
 import argparse
 import colorsys
+import importlib.util
 import json
 import math
 import os
 import re
+import shlex
+import shutil
 import sys
 import time
 from pathlib import Path
@@ -64,11 +67,30 @@ EFFECTS = [
     ("spectrum", "Spectrum cycle", 0),
     ("starlight", "Starlight (stars on background)", 2),
     ("matrix", "Matrix rain (drops on background)", 2),
+    ("spectrum", "Spectrum analyzer (sound)", 0),
     ("gradient", "Gradient (left → right)", 2),
 ]
 EFFECT_LABEL = {e: label for e, label, _n in EFFECTS}
 EFFECT_COLORS = {e: n for e, _l, n in EFFECTS}
 ZONE_NATIVE = ("static", "pulse", "morph")  # the chassis controller's own actions
+SPECTRUM_UNIT = "alienfix-spectrum"
+SPECTRUM_SOURCES = [("speakers", "What the laptop plays"), ("mic", "Microphone")]
+
+
+def spectrum_available():
+    return bool(importlib.util.find_spec("numpy") and shutil.which("parec") and shutil.which("systemd-run"))
+
+
+def spectrum(source=None):
+    """Start the keyboard spectrum analyzer ("speakers" or "mic"), or stop it (None).
+    It is `alienfix spectrum` as a user service, so it outlives the app; while it
+    runs, its live frames cover whatever the keyboard is set to."""
+    script = f"systemctl --user stop {SPECTRUM_UNIT} 2>/dev/null"
+    if source:
+        cli = shlex.quote(shutil.which("alienfix") or "/usr/local/bin/alienfix")
+        speakers = " --speakers" if source == "speakers" else ""
+        script += f"; exec systemd-run --user --unit={SPECTRUM_UNIT} --collect {cli} spectrum{speakers}"
+    Gio.Subprocess.new(["sh", "-c", script], Gio.SubprocessFlags.NONE)
 
 
 def key_ids(layout):
@@ -569,10 +591,12 @@ class KeyboardPage(Gtk.Box):
         self.apply_btn.set_sensitive(keys > 0)
 
     def _apply_selection(self, _btn):
+        spectrum(None)
         r, g, b = rgb_from_rgba(self.color.get_rgba())
         self.win.call("SetKeys", GLib.Variant("(a(yyyy))", ([(i, r, g, b) for i in self.view.selected_ids()],)))
 
     def _apply_all(self, _btn):
+        spectrum(None)
         self.win.call("SetKeyboardColor", GLib.Variant("(yyy)", rgb_from_rgba(self.color.get_rgba())))
 
     def update(self, state):
@@ -663,6 +687,10 @@ class EffectsPage(Adw.PreferencesPage):
         self.tempo.set_subtitle("1 to 30: higher is slower (wave loops in ≈ 0.6 s × tempo)")
         self.tempo.set_value(7)
         group.add(self.tempo)
+        self.source = Adw.ComboRow(
+            title="Sound source", model=Gtk.StringList.new([label for _s, label in SPECTRUM_SOURCES])
+        )
+        group.add(self.source)
         self.row1, self.c1 = color_row("Color 1", (255, 0, 0))
         group.add(self.row1)
         self.row2, self.c2 = color_row("Color 2", (0, 0, 255))
@@ -695,8 +723,10 @@ class EffectsPage(Adw.PreferencesPage):
         previous = self._effect_id()
         kb = "keyboard" in chosen
         zone_fx = [set(self.zones[t].get("effects", ["static"])) for t in chosen if t != "keyboard"]
+        # the spectrum analyzer runs here, not in the service: per-key keyboard alone
+        here = {"spectrum"} if chosen == ["keyboard"] and self.kb_type == "per-key" and spectrum_available() else set()
         self.entries = [
-            e for e, _l, _n in EFFECTS if (not kb or e in self.available) and all(e in fx for fx in zone_fx)
+            e for e, _l, _n in EFFECTS if (not kb or e in self.available | here) and all(e in fx for fx in zone_fx)
         ]
         self.combo.set_model(Gtk.StringList.new([EFFECT_LABEL[e] for e in self.entries]))
         self.combo.set_selected(self.entries.index(previous) if previous in self.entries else 0)
@@ -716,7 +746,8 @@ class EffectsPage(Adw.PreferencesPage):
         self.row2.set_visible(n >= 2)
         self.row1.set_title({"starlight": "Star color", "matrix": "Rain color"}.get(eid, "Color 1"))
         self.row2.set_title("Background" if eid in ("starlight", "matrix") else "Color 2")
-        self.tempo.set_visible(eid not in ("static", "gradient"))
+        self.tempo.set_visible(eid not in ("static", "gradient", "spectrum"))
+        self.source.set_visible(eid == "spectrum")
         lines = []
         for t in self.targets():
             name = dict(self.targets_spec)[t]
@@ -730,6 +761,11 @@ class EffectsPage(Adw.PreferencesPage):
                 )
                 if eid == "static":
                     how = "whole keyboard, one color"
+                if eid == "spectrum":
+                    how = (
+                        "bars from the sound, low notes on the left; runs in the background "
+                        "and keeps going after the app closes, until another keyboard color or effect"
+                    )
             elif eid in ("static", "gradient"):
                 how = "controller static color"
             elif eid in ZONE_NATIVE:
@@ -748,6 +784,11 @@ class EffectsPage(Adw.PreferencesPage):
         eid = self._effect_id()
         if eid is None:
             return
+        if eid == "spectrum":
+            spectrum(SPECTRUM_SOURCES[self.source.get_selected()][0])
+            return
+        if "keyboard" in self.targets():
+            spectrum(None)  # the keyboard shows the new effect once the analyzer is gone
         tempo = int(self.tempo.get_value())
         c1, c2 = rgb_from_rgba(self.c1.get_rgba()), rgb_from_rgba(self.c2.get_rgba())
         for t in self.targets():

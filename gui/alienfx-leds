@@ -63,6 +63,7 @@ EFFECTS = [
     ("rainbow", "Rainbow wave", 0),
     ("spectrum", "Spectrum cycle", 0),
     ("starlight", "Starlight (stars on background)", 2),
+    ("matrix", "Matrix rain (drops on background)", 2),
     ("gradient", "Gradient (left → right)", 2),
 ]
 EFFECT_LABEL = {e: label for e, label, _n in EFFECTS}
@@ -713,8 +714,8 @@ class EffectsPage(Adw.PreferencesPage):
         n = EFFECT_COLORS[eid]
         self.row1.set_visible(n >= 1)
         self.row2.set_visible(n >= 2)
-        self.row1.set_title("Star color" if eid == "starlight" else "Color 1")
-        self.row2.set_title("Background" if eid == "starlight" else "Color 2")
+        self.row1.set_title({"starlight": "Star color", "matrix": "Rain color"}.get(eid, "Color 1"))
+        self.row2.set_title("Background" if eid in ("starlight", "matrix") else "Color 2")
         self.tempo.set_visible(eid not in ("static", "gradient"))
         lines = []
         for t in self.targets():

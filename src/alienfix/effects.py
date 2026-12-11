@@ -12,10 +12,11 @@ import colorsys
 import math
 import random
 
-SOFTWARE = ("rainbow", "spectrum", "morph", "starlight", "gradient")
+SOFTWARE = ("rainbow", "spectrum", "morph", "starlight", "matrix", "gradient")
 # firmware effects drawn here anyway, on the chassis' clock (see chassis_frames)
 SYNCED = ("breathing", "pulse")
-ANIMATED = {"rainbow", "spectrum", "morph", "starlight"}  # gradient is static
+ANIMATED = {"rainbow", "spectrum", "morph", "starlight", "matrix"}  # gradient is static
+WHITE = (255, 255, 255)
 
 
 def period(tempo):
@@ -80,10 +81,67 @@ class Starlight:
         return out
 
 
+class Matrix:
+    """Digital rain: sparse drops fall down key columns, a near-white head
+    and a c1 trail fading into c2 (the background). A drop takes one period
+    from top to bottom. One also starts in the rightmost column at the start
+    of every period, when the chassis lights flash (under the power button
+    on these laptops)."""
+
+    TRAIL = 3.0  # key units behind the head
+    LEAD = 0.5  # key units the head fades in over, so keys do not pop on
+    DENSITY = 0.3  # drops per key column per period
+    HEAD = 0.6  # how far the head goes toward white
+
+    def __init__(self, seed=None):
+        self.rng = random.Random(seed)
+        self.drops = []  # (u, start time)
+        self.last = None
+        self.due = 0.0  # drops owed: an even rain, not random gaps and bursts
+        self.beat = None  # last period that started a drop in the rightmost column
+
+    def __call__(self, pos, width, t, tempo, c1, c2):
+        vs = [v for _u, v in pos.values()] or [0.0]
+        top, height = min(vs), max(vs) - min(vs) + 1
+        speed = height / period(tempo)
+        if self.last is None:
+            self.last = t
+        self.due += max(0.0, t - self.last) * self.DENSITY * width / period(tempo)
+        columns = sorted({u for u, _v in pos.values()}) or [0.0]
+        while self.due >= 1:
+            self.drops.append((self.rng.choice(columns), t))  # on a key, not between two
+            self.due -= 1
+        beat = math.floor(t / period(tempo))
+        if beat != self.beat:
+            self.drops.append((columns[-1], beat * period(tempo)))
+            self.beat = beat
+        self.last = t
+        life = (self.LEAD + height + self.TRAIL) / speed
+        self.drops = [(u, s) for u, s in self.drops if 0 <= t - s < life]
+        out = {}
+        for i, (u, v) in pos.items():
+            k = h = 0.0  # trail and head strength
+            for du, s in self.drops:
+                behind = (t - s) * speed - self.LEAD - (v - top)  # how far the head has passed this key (starts above)
+                if abs(u - du) < 0.5 and -self.LEAD < behind < self.TRAIL:
+                    if behind < 0:
+                        k, h = max(k, 1 + behind / self.LEAD), max(h, 1 + behind / self.LEAD)
+                    else:
+                        k = max(k, (1 - behind / self.TRAIL) ** 2)
+                        h = max(h, 1 - behind / self.LEAD) if behind < self.LEAD else h
+            out[i] = _mix(_mix(c2, c1, k), WHITE, self.HEAD * h)
+        return out
+
+
 def renderer(name):
-    return {"rainbow": rainbow, "spectrum": spectrum, "morph": morph, "gradient": gradient, "starlight": Starlight()}[
-        name
-    ]
+    return {
+        "rainbow": rainbow,
+        "spectrum": spectrum,
+        "morph": morph,
+        "gradient": gradient,
+        "starlight": Starlight(),
+        "matrix": Matrix(),
+    }[name]
 
 
 # Software look-alikes of the firmware effects, for a client that paints over
@@ -139,7 +197,7 @@ def any_renderer(name):
 # clock: every zone shows the color of the keyboard's right edge at the same
 # instant. A zone's offset (a fraction of the loop) makes up for the time its
 # loop started away from the shared clock, plus its rainbow_phase if any.
-CHASSIS = ("breathing", "wave", "mixpulse", "nightrider", "rainbow", "spectrum", "starlight", "gradient")
+CHASSIS = ("breathing", "wave", "mixpulse", "nightrider", "rainbow", "spectrum", "starlight", "matrix", "gradient")
 CHASSIS_STEPS = 6  # keyframes; 6 hues make an exact RGB hue wheel
 # keyboard periods per loop: same formulas as the renderers above
 LOOP_PERIODS = {
@@ -152,6 +210,7 @@ LOOP_PERIODS = {
     "wave": 1,
     "nightrider": 1,
     "starlight": 2,
+    "matrix": 1,
 }
 
 
@@ -176,6 +235,9 @@ _AT = {  # color at loop fraction x (0 = the shared clock's start)
     "mixpulse": lambda x, c1, c2: c1 if x % 1.0 < 0.5 else c2,
     "wave": lambda x, c1, c2: c1 if _near_start(x) else c2,
     "nightrider": lambda x, c1, c2: c1 if _near_start(x) else BLACK,
+    # a drop at the start of each loop, fading into the background; the
+    # keyboard drops one from the power button at the same time (Matrix)
+    "matrix": lambda x, c1, c2: _mix(c2, c1, max(0.0, 1 - 2.5 * (x % 1.0))),
 }
 
 

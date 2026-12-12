@@ -8,7 +8,10 @@
  "support": "reported",
  "source": "alienfx-tools devices.csv @ 52713b2 (MIT), community mapping for 187c:0551.",
  "keyboard": {
-  "type": "per-key"
+  "type": "per-key",
+  "chassis": [
+   "alienware-m18r1"
+  ]
  },
  "zones": [
   {

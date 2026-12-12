@@ -25,6 +25,7 @@ import shlex
 import shutil
 import sys
 import time
+import warnings
 from pathlib import Path
 
 import gi
@@ -1494,6 +1495,229 @@ class ProfileWizard(Adw.Window):
 # ---------------------------------------------------------------------------
 # Window / application
 # ---------------------------------------------------------------------------
+TRAY_XML = """<node>
+  <interface name="org.kde.StatusNotifierItem">
+    <property name="Category" type="s" access="read"/>
+    <property name="Id" type="s" access="read"/>
+    <property name="Title" type="s" access="read"/>
+    <property name="Status" type="s" access="read"/>
+    <property name="IconName" type="s" access="read"/>
+    <property name="ToolTip" type="(sa(iiay)ss)" access="read"/>
+    <property name="ItemIsMenu" type="b" access="read"/>
+    <property name="Menu" type="o" access="read"/>
+    <method name="Activate">
+      <arg name="x" type="i" direction="in"/>
+      <arg name="y" type="i" direction="in"/>
+    </method>
+    <method name="SecondaryActivate">
+      <arg name="x" type="i" direction="in"/>
+      <arg name="y" type="i" direction="in"/>
+    </method>
+    <method name="ContextMenu">
+      <arg name="x" type="i" direction="in"/>
+      <arg name="y" type="i" direction="in"/>
+    </method>
+    <method name="Scroll">
+      <arg name="delta" type="i" direction="in"/>
+      <arg name="orientation" type="s" direction="in"/>
+    </method>
+    <signal name="NewToolTip"/>
+  </interface>
+  <interface name="com.canonical.dbusmenu">
+    <property name="Version" type="u" access="read"/>
+    <property name="TextDirection" type="s" access="read"/>
+    <property name="Status" type="s" access="read"/>
+    <property name="IconThemePath" type="as" access="read"/>
+    <method name="GetLayout">
+      <arg name="parentId" type="i" direction="in"/><arg name="recursionDepth" type="i" direction="in"/>
+      <arg name="propertyNames" type="as" direction="in"/>
+      <arg name="revision" type="u" direction="out"/><arg name="layout" type="(ia{sv}av)" direction="out"/>
+    </method>
+    <method name="GetGroupProperties">
+      <arg name="ids" type="ai" direction="in"/><arg name="propertyNames" type="as" direction="in"/>
+      <arg name="properties" type="a(ia{sv})" direction="out"/>
+    </method>
+    <method name="GetProperty">
+      <arg name="id" type="i" direction="in"/><arg name="name" type="s" direction="in"/>
+      <arg name="value" type="v" direction="out"/>
+    </method>
+    <method name="Event">
+      <arg name="id" type="i" direction="in"/><arg name="eventId" type="s" direction="in"/>
+      <arg name="data" type="v" direction="in"/><arg name="timestamp" type="u" direction="in"/>
+    </method>
+    <method name="EventGroup">
+      <arg name="events" type="a(isvu)" direction="in"/><arg name="idErrors" type="ai" direction="out"/>
+    </method>
+    <method name="AboutToShow">
+      <arg name="id" type="i" direction="in"/>
+      <arg name="needUpdate" type="b" direction="out"/>
+    </method>
+    <method name="AboutToShowGroup">
+      <arg name="ids" type="ai" direction="in"/>
+      <arg name="updatesNeeded" type="ai" direction="out"/><arg name="idErrors" type="ai" direction="out"/>
+    </method>
+    <signal name="LayoutUpdated"><arg name="revision" type="u"/><arg name="parent" type="i"/></signal>
+  </interface>
+</node>"""
+
+
+class Tray:
+    """Icon in the system tray (StatusNotifierItem, the freedesktop/KDE tray
+    protocol, with a com.canonical.dbusmenu menu): a click shows or hides the
+    window; the menu has Lighting on/off and Quit. GTK 4 has no tray API of its
+    own. `active` is true while a tray host shows the icon: only then does
+    closing the window hide it instead of quitting."""
+
+    PATH = "/StatusNotifierItem"
+    WATCHER = "org.kde.StatusNotifierWatcher"
+    OPEN, LIGHTING, SEPARATOR, QUIT = 1, 2, 3, 4
+
+    def __init__(self, app):
+        self.app, self.active, self.revision, self.lighting = app, False, 1, True
+        self.bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+        self.name = f"org.kde.StatusNotifierItem-{os.getpid()}-1"
+        node = Gio.DBusNodeInfo.new_for_xml(TRAY_XML)
+        for iface in node.interfaces:
+            self.bus.register_object(self.PATH, iface, self._call, self._get, None)
+        Gio.bus_own_name_on_connection(self.bus, self.name, Gio.BusNameOwnerFlags.NONE, None, None)
+        Gio.bus_watch_name_on_connection(
+            self.bus, self.WATCHER, Gio.BusNameWatcherFlags.NONE, self._register, self._lost
+        )
+
+    def _register(self, *_):
+        def done(bus, res):
+            try:
+                bus.call_finish(res)
+                self.active = True
+            except GLib.Error:
+                self.active = False
+
+        self.bus.call(
+            self.WATCHER,
+            "/StatusNotifierWatcher",
+            self.WATCHER,
+            "RegisterStatusNotifierItem",
+            GLib.Variant("(s)", (self.name,)),
+            None,
+            Gio.DBusCallFlags.NONE,
+            -1,
+            None,
+            done,
+        )
+
+    def _lost(self, *_):
+        self.active = False
+        win = self.app.get_active_window() or next(iter(self.app.get_windows()), None)
+        if win and not win.get_visible():
+            win.present()  # no tray to bring it back from
+
+    def set_lighting(self, on):
+        if on != self.lighting:
+            self.lighting = on
+            self.revision += 1
+            self.bus.emit_signal(
+                None, self.PATH, "com.canonical.dbusmenu", "LayoutUpdated", GLib.Variant("(ui)", (self.revision, 0))
+            )
+
+    # --- org.kde.StatusNotifierItem and com.canonical.dbusmenu -------------------
+    def _get(self, _bus, _sender, _path, iface, prop):
+        if iface == "com.canonical.dbusmenu":
+            return {
+                "Version": GLib.Variant("u", 3),
+                "TextDirection": GLib.Variant("s", "ltr"),
+                "Status": GLib.Variant("s", "normal"),
+                "IconThemePath": GLib.Variant("as", []),
+            }[prop]
+        return {
+            "Category": GLib.Variant("s", "Hardware"),
+            "Id": GLib.Variant("s", APP_ID),
+            "Title": GLib.Variant("s", APP_NAME),
+            "Status": GLib.Variant("s", "Active"),
+            "IconName": GLib.Variant("s", APP_ID),
+            "ToolTip": GLib.Variant("(sa(iiay)ss)", (APP_ID, [], APP_NAME, "Click to show or hide")),
+            "ItemIsMenu": GLib.Variant("b", False),
+            "Menu": GLib.Variant("o", self.PATH),
+        }[prop]
+
+    def _items(self):
+        return {
+            self.OPEN: {"label": GLib.Variant("s", f"Open {APP_NAME}")},
+            self.LIGHTING: {
+                "label": GLib.Variant("s", "Lighting"),
+                "toggle-type": GLib.Variant("s", "checkmark"),
+                "toggle-state": GLib.Variant("i", int(self.lighting)),
+            },
+            self.SEPARATOR: {"type": GLib.Variant("s", "separator")},
+            self.QUIT: {"label": GLib.Variant("s", "Quit"), "icon-name": GLib.Variant("s", "application-exit")},
+        }
+
+    def _call(self, _bus, _sender, _path, _iface, method, params, invocation):
+        items = self._items()
+        if method == "GetLayout":
+            kids = [GLib.Variant("(ia{sv}av)", (i, props, [])) for i, props in items.items()]
+            root = (0, {"children-display": GLib.Variant("s", "submenu")}, kids)
+            invocation.return_value(GLib.Variant("(u(ia{sv}av))", (self.revision, root)))
+        elif method == "GetGroupProperties":
+            ids = params.unpack()[0] or list(items)
+            invocation.return_value(GLib.Variant("(a(ia{sv}))", ([(i, items[i]) for i in ids if i in items],)))
+        elif method == "GetProperty":
+            i, name = params.unpack()
+            invocation.return_value(GLib.Variant("(v)", (items.get(i, {}).get(name, GLib.Variant("s", "")),)))
+        elif method == "Event":
+            i, event = params.unpack()[:2]
+            invocation.return_value(None)
+            if event == "clicked":
+                GLib.idle_add(self._clicked, i)
+        elif method == "EventGroup":
+            for i, event, _data, _t in params.unpack()[0]:
+                if event == "clicked":
+                    GLib.idle_add(self._clicked, i)
+            invocation.return_value(GLib.Variant("(ai)", ([],)))
+        elif method == "AboutToShow":
+            invocation.return_value(GLib.Variant("(b)", (False,)))
+        elif method == "AboutToShowGroup":
+            invocation.return_value(GLib.Variant("(aiai)", ([], [])))
+        elif method in ("Activate", "SecondaryActivate"):
+            invocation.return_value(None)
+            GLib.idle_add(self._toggle_window)
+        else:  # ContextMenu, Scroll: the host shows the menu itself
+            invocation.return_value(None)
+
+    def _clicked(self, i):
+        if i == self.OPEN:
+            self._show()
+        elif i == self.LIGHTING:
+            win = self.app.get_active_window() or next(iter(self.app.get_windows()), None)
+            if win:
+                win.enabled.set_active(not self.lighting)
+        elif i == self.QUIT:
+            self.app.quit()
+
+    def _toggle_window(self):
+        """Like other tray apps: in front, it hides; hidden or behind, it comes forward."""
+        win = next(iter(self.app.get_windows()), None)
+        if win and win.get_visible() and win.is_active():
+            win.set_visible(False)
+        else:
+            self._show()
+
+    def _show(self):
+        self.app.activate()
+        win = next(iter(self.app.get_windows()), None)
+        surface = win and win.get_surface()
+        # A D-Bus call carries no user timestamp, and the window manager does
+        # not let a window jump forward without one: give it the X server's.
+        if surface and surface.__gtype__.name.startswith("GdkX11"):
+            gi.require_version("GdkX11", "4.0")
+            from gi.repository import GdkX11
+
+            now = GdkX11.x11_get_server_time(surface)
+            surface.set_user_time(now)
+            with warnings.catch_warnings():  # deprecated for Wayland's tokens; still what X11 needs
+                warnings.simplefilter("ignore", DeprecationWarning)
+                win.present_with_time(now)
+
+
 class MainWindow(Adw.ApplicationWindow):
     def __init__(self, app, start_page):
         super().__init__(application=app, title=APP_NAME, default_width=1180, default_height=800)
@@ -1550,7 +1774,17 @@ class MainWindow(Adw.ApplicationWindow):
         self.main.add_named(self.stack, "content")
         toolbar.set_content(self.main)
         self._set_available(False, initial=True)
+        self.connect("close-request", self._on_close)
         self.connect_daemon()
+
+    def _on_close(self, _win):
+        """Close hides to the tray while there is one (the app keeps running,
+        like most tray apps); Quit is in the tray menu."""
+        tray = self.get_application().tray
+        if tray and tray.active:
+            self.set_visible(False)
+            return True
+        return False
 
     # --- D-Bus glue ---------------------------------------------------------------
     def toast(self, text):
@@ -1691,6 +1925,8 @@ class MainWindow(Adw.ApplicationWindow):
         self.last_state = state
         self.syncing = True
         self.enabled.set_active(bool(state.get("enabled", True)))
+        if self.get_application().tray:
+            self.get_application().tray.set_lighting(self.enabled.get_active())
         if not self.brightness_debounce.pending:
             self.brightness.set_value(state.get("brightness", 100))
         for page in self.pages:
@@ -1709,6 +1945,14 @@ class App(Adw.Application):
             flags |= Gio.ApplicationFlags.NON_UNIQUE
         super().__init__(application_id=APP_ID, flags=flags)
         self.start_page = start_page
+        self.tray = None
+
+    def do_startup(self):
+        Adw.Application.do_startup(self)
+        try:  # a hidden window keeps the app running; Quit in the tray ends it
+            self.tray = Tray(self)
+        except GLib.Error:
+            self.tray = None
 
     def do_activate(self):
         win = self.get_active_window() or MainWindow(self, self.start_page)

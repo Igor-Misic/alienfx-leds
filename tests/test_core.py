@@ -685,6 +685,14 @@ class LightShow(unittest.TestCase):
                 quiet = self.play(self.L.drawer(style, self.layout, seed=1), self.np.zeros(len(self.kick)))
                 self.assertFalse(any(r + g + b > 60 for _i, r, g, b in quiet[-1]))
 
+    def test_command_options(self):
+        from alienfix import cli
+
+        self.assertEqual(cli.sound_options([]), (None, None))  # the microphone, the default style
+        self.assertEqual(cli.sound_options(["--speakers"]), ("speakers", None))
+        self.assertEqual(cli.sound_options(["--source", "x.monitor"]), ("x.monitor", None))
+        self.assertEqual(cli.sound_options(["--style", "burst", "--speakers"]), ("speakers", "burst"))
+
     def test_unknown_style_is_refused(self):
         with self.assertRaises(ValueError):
             self.L.drawer("disco", self.layout)

@@ -15,6 +15,7 @@ alienfix lightshow [--speakers | --source NAME] [--style pulse|burst|sparkle|wav
 """
 
 import functools
+import itertools
 import json
 import os
 import sys
@@ -82,6 +83,12 @@ def tempo_colors(args, tempo, c1, c2):
     return tempo, cols[0], cols[1]
 
 
+def sound_options(rest):
+    """(source, style) from spectrum/lightshow words: --speakers, --source NAME, --style NAME."""
+    opt = dict(itertools.pairwise([*rest, None]))  # each word -> the word after it
+    return ("speakers" if "--speakers" in rest else opt.get("--source")), opt.get("--style")
+
+
 def main(argv=None):
     if argv is None:
         argv = sys.argv[1:]
@@ -138,13 +145,12 @@ def main(argv=None):
     elif cmd in ("spectrum", "eq", "lightshow"):
         from . import spectrum  # needs numpy and parec; only these commands do
 
-        opt = dict(zip(rest[::1], rest[1:] + [None], strict=True))
-        source = "speakers" if "--speakers" in rest else opt.get("--source")
+        source, style = sound_options(rest)
         draw = None
         if cmd == "lightshow":
             from . import lightshow
 
-            draw = lightshow.drawer(opt.get("--style") or "pulse", layout())
+            draw = lightshow.drawer(style or "pulse", layout())
         spectrum.run(call, layout(), source, draw=draw)
     elif cmd in ("on", "off"):
         call("SetEnabled", "(b)", cmd == "on")

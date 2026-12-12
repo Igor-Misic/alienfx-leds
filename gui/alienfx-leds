@@ -231,7 +231,12 @@ def rounded_rect(cr, x, y, w, h, r):
 
 def rounded_poly(cr, pts, r):
     """Closed polygon with rounded corners (used for the ISO Enter L shape)."""
+    # Drop repeated points (a key outline may list a corner twice): they make
+    # zero-length edges, which have no direction to round along.
+    pts = [q for i, q in enumerate(pts) if math.dist(q, pts[i - 1]) > 1e-9] or pts[:1]
     n = len(pts)
+    if n < 3:
+        return
     cr.new_sub_path()
     for i in range(n):
         p0, p1, p2 = pts[i - 1], pts[i], pts[(i + 1) % n]

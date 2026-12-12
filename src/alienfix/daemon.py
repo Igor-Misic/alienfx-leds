@@ -17,6 +17,7 @@
 import json
 import logging
 import os
+import re
 import signal
 import sys
 import threading
@@ -113,6 +114,16 @@ class Daemon:
     # ---- profile -----------------------------------------------------------
 
     @staticmethod
+    def keyboard_region():
+        """The system keyboard layout as the templates name it ("us", "uk", "fr"), or None."""
+        try:
+            text = Path("/etc/default/keyboard").read_text(encoding="utf-8")
+        except OSError:
+            return None
+        m = re.search(r'^XKBLAYOUT="?([a-z]+)', text, re.M)
+        return m and {"gb": "uk"}.get(m[1], m[1])
+
+    @staticmethod
     def dmi_product():
         try:
             return Path("/sys/class/dmi/id/product_name").read_text(encoding="utf-8").strip()
@@ -144,6 +155,9 @@ class Daemon:
         self.custom = False
         prof = None
         allowed = [t for t in self.model.get("keyboard", {}).get("chassis", []) if t in self.templates]
+        # several regional keyboards (m15 R7: US, UK, AZERTY): the system's layout first
+        region = self.keyboard_region()
+        allowed.sort(key=lambda t: self.templates[t].get("layout") != region)
         if self.kb_type == "per-key":
             try:
                 prof = profile.parse(self.profile_path.read_text(encoding="utf-8"), self.templates)
@@ -153,7 +167,9 @@ class Daemon:
             except (OSError, validate.Invalid) as e:
                 log.warning("ignoring stored profile: %s", e)
             if prof is None:
-                match = [p for p in self.shipped if p["chassis"] in allowed]
+                match = sorted(
+                    (p for p in self.shipped if p["chassis"] in allowed), key=lambda p: allowed.index(p["chassis"])
+                )
                 prof = match[0] if match else None
         if prof is None:  # no key map (yet): draw the model's first template, no ids
             tid = allowed[0] if allowed else next(iter(self.templates))

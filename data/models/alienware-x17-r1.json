@@ -7,7 +7,10 @@
  "support": "reported",
  "source": "alienfx-tools devices.csv @ 52713b2 (MIT), community mapping for 187c:0550.",
  "keyboard": {
-  "type": "per-key"
+  "type": "per-key",
+  "chassis": [
+   "alienware-x17-r1"
+  ]
  },
  "zones": [
   {

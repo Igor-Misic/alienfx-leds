@@ -11,9 +11,11 @@ alienfix models                       the model catalog (* = active)
 alienfix model dell-g15-5520 | auto   use that model's lighting map
 alienfix on | off
 alienfix spectrum [--speakers | --source NAME]   spectrum analyzer ("equalizer"; alias: eq), Ctrl+C stops
+alienfix lightshow [--speakers | --source NAME] [--style pulse|burst|sparkle|wave|mirror]   light show to the sound
 """
 
 import functools
+import itertools
 import json
 import os
 import sys
@@ -81,6 +83,12 @@ def tempo_colors(args, tempo, c1, c2):
     return tempo, cols[0], cols[1]
 
 
+def sound_options(rest):
+    """(source, style) from spectrum/lightshow words: --speakers, --source NAME, --style NAME."""
+    opt = dict(itertools.pairwise([*rest, None]))  # each word -> the word after it
+    return ("speakers" if "--speakers" in rest else opt.get("--source")), opt.get("--style")
+
+
 def main(argv=None):
     if argv is None:
         argv = sys.argv[1:]
@@ -134,11 +142,16 @@ def main(argv=None):
             print(" * generic (nothing matched this machine)")
     elif cmd == "model":
         call("SelectModel", "(s)", "" if rest[0] == "auto" else rest[0])
-    elif cmd in ("spectrum", "eq"):
-        from . import spectrum  # needs numpy and parec; only this command does
+    elif cmd in ("spectrum", "eq", "lightshow"):
+        from . import spectrum  # needs numpy and parec; only these commands do
 
-        source = "speakers" if rest[:1] == ["--speakers"] else rest[1] if rest[:1] == ["--source"] else None
-        spectrum.run(call, layout(), source)
+        source, style = sound_options(rest)
+        draw = None
+        if cmd == "lightshow":
+            from . import lightshow
+
+            draw = lightshow.drawer(style or "pulse", layout())
+        spectrum.run(call, layout(), source, draw=draw)
     elif cmd in ("on", "off"):
         call("SetEnabled", "(b)", cmd == "on")
     else:

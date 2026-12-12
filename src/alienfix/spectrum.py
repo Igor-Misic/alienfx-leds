@@ -54,12 +54,14 @@ class Bars:
 
     def __init__(self, n):
         self.n, self.db, self.ref, self.bars = n, None, REF_MIN, np.zeros(n)
+        self.level = np.zeros(n)  # this frame's heights, before the slow fall
 
     def __call__(self, samples, dt):
         now = band_db(samples, self.n)
         self.db = now if self.db is None else self.db + SMOOTH * (now - self.db)
         self.ref = max(float(self.db.max()), self.ref - REF_FALL * dt, REF_MIN)
         level = np.clip((self.db - self.ref + RANGE_DB) / RANGE_DB, 0, 1)
+        self.level = level
         self.bars = np.maximum(level, self.bars - FALL * dt)
         return self.bars
 
@@ -78,21 +80,23 @@ def frame(bands, bars):
     return [(i, *(color(h) if bars[b] > 0.05 and h <= bars[b] else BLACK)) for i, (b, h) in bands.items()]
 
 
-def run(call, layout, source=None, n=20):
+def run(call, layout, source=None, n=20, draw=None):
     """Until Ctrl+C. call: the CLI's D-Bus call(method, sig, *args).
     source: a PulseAudio/PipeWire source name, "speakers" for what the
-    laptop plays (the default output's monitor), None for the microphone."""
+    laptop plays (the default output's monitor), None for the microphone.
+    draw: callable(samples, dt) -> LiveFrame entries; default: the bars."""
     if source == "speakers":
         source = subprocess.check_output(["pactl", "get-default-sink"], text=True).strip() + ".monitor"
     bands = key_bands(layout["keys"], layout["chassis"]["width"], n)
     cmd = ["parec", "--raw", "--format=s16le", f"--rate={RATE}", "--channels=1", "--latency-msec=30"]
     mic = subprocess.Popen([*cmd, *(["--device", source] if source else [])], stdout=subprocess.PIPE)
     bars, buf = Bars(n), np.zeros(WINDOW)
+    draw = draw or (lambda samples, dt: frame(bands, bars(samples, dt)))
     call("BeginLive")
     try:
         while len(raw := mic.stdout.read(HOP * 2)) == HOP * 2:
             buf = np.concatenate((buf[HOP:], np.frombuffer(raw, "<i2") / 32768.0))
-            call("LiveFrame", "(a(yyyy))", frame(bands, bars(buf, HOP / RATE)))
+            call("LiveFrame", "(a(yyyy))", draw(buf, HOP / RATE))
     except KeyboardInterrupt:
         pass
     finally:

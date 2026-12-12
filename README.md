@@ -171,6 +171,7 @@ alienfix zone rear0 rainbow --tempo 8            # any effect works on AW-ELC zo
 alienfix model dell-g15-5520 | auto
 alienfix brightness 60 | on | off
 alienfix spectrum [--speakers | --source NAME]   # spectrum analyzer ("equalizer"), Ctrl+C stops
+alienfix lightshow [--speakers | --source NAME] [--style pulse|burst|sparkle|wave|mirror]   # light show to the sound
 ```
 
 Tempo goes from 1 to 30; higher is slower.
@@ -184,6 +185,16 @@ bass, no room noise). It needs
 service has no audio access. The power button cannot follow it: the
 controller only takes a new power-button program every ~2 s, and stores each
 one.
+
+`alienfix lightshow` uses the same sound in other ways, picked with `--style`:
+**pulse** (the whole keyboard throbs with the bass, its color following the
+sound), **burst** (every beat sends a ring of color out from the middle),
+**sparkle** (keys flash with the music, more when it is loud, colored by
+pitch), **wave** (every beat sends a band of color across) and **mirror** (a
+meter from the middle out to both sides, wider with more bass). Beats are jumps
+in the bass energy; every style keeps moving when a song has no clear beat. In the
+app, both are under Effects (keyboard only), with the sound source and style,
+and the Keyboard page shows them as the keyboard does.
 
 ## 🔒 Security model
 

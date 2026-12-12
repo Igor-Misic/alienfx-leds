@@ -132,6 +132,12 @@
     </method>
     <method name="EndLive"/>
 
+    <!-- Read-only: the colors live mode shows now, merged from the frames so
+         far (empty outside live mode), so a viewer can draw them. -->
+    <method name="GetLiveFrame">
+      <arg name="keys" type="a(yyyy)" direction="out"/>
+    </method>
+
     <signal name="LayoutChanged"/>
 
     <signal name="StateChanged">

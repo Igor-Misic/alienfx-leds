@@ -36,7 +36,7 @@ IFACE = "io.github.zeecka.AlienFix1"
 ACTION = "io.github.zeecka.alienfix.control"
 ERR = IFACE + ".Error."
 DATA = Path(os.environ.get("ALIENFIX_DATA", "/usr/local/share/alienfix"))
-READ_ONLY = {"GetState", "GetLayout", "ListChassis"}
+READ_ONLY = {"GetState", "GetLayout", "ListChassis", "GetLiveFrame"}
 ALL_IDS = frozenset(range(profile.MAX_ID + 1))
 AUTH_TTL = 30.0
 
@@ -99,6 +99,7 @@ class Daemon:
         self.live_owner = None
         self.live_watch = 0
         self.live_frames, self.live_t0 = 0, 0.0
+        self.live_colors = {}  # what live mode shows now, for GetLiveFrame
         self.auth_cache = {}
         self.kb_worker = Worker("keyboard", self._apply_keyboard)
         self.soft_on = False  # keyboard already in per-key mode for a software effect
@@ -676,6 +677,8 @@ class Daemon:
                 raise validate.Invalid("live mode is held by another client")
             self.live_owner = sender
         self.live_frames, self.live_t0 = 0, time.monotonic()
+        with self.lock:
+            self.live_colors = {}
         if not self.live_watch:
             self.live_watch = Gio.bus_watch_name_on_connection(
                 self.conn, sender, Gio.BusNameWatcherFlags.NONE, None, lambda *_: self._end_live()
@@ -686,7 +689,16 @@ class Daemon:
         if self.live_owner != sender:
             raise validate.Invalid("BeginLive first")
         frame = validate.key_colors(entries, ALL_IDS)  # transient: the wizard blinks unknown ids
+        with self.lock:
+            self.live_colors.update(frame)
         self.kb_worker.request(frame=frame)  # coalesced by the worker, never dropped
+
+    def m_GetLiveFrame(self, _s):
+        """What live mode shows now (empty outside live mode): lets the app draw
+        a client's animation, such as the spectrum analyzer, as the keyboard shows it."""
+        with self.lock:
+            colors = dict(self.live_colors) if self.live_owner is not None else {}
+        return GLib.Variant("(a(yyyy))", ([(i, *c) for i, c in sorted(colors.items())],))
 
     def m_EndLive(self, sender):
         if self.live_owner == sender:
@@ -698,6 +710,7 @@ class Daemon:
             log.info("live session: %d frames written to the keyboard in %.1f s (%.1f/s)", n, dt, n / dt)
         with self.lock:
             self.live_owner = None
+            self.live_colors = {}
         if self.live_watch:
             Gio.bus_unwatch_name(self.live_watch)
             self.live_watch = 0

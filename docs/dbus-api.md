@@ -89,6 +89,7 @@
 | `ListChassis()` → JSON | Keyboard templates, the model catalog, the active model, the DMI product name and the detected controllers. |
 | `SaveProfile(s)` / `ResetProfile()` | Store or drop a per-key key map, see below. |
 | `BeginLive()`, `LiveFrame(a(yyyy))`, `EndLive()` | Live mode, see below. |
+| `GetLiveFrame() → a(yyyy)` | Read-only: the colors live mode shows now (empty outside live mode). |
 
 ## Key maps (per-key keyboards)
 

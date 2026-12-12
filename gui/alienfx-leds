@@ -630,7 +630,17 @@ class KeyboardPage(Gtk.Box):
                 "PC…”: each LED blinks in turn and you show which key it is."
             )
             return
-        self._preview(kb.get("effect") if kb.get("mode") == "effect" and state.get("enabled", True) else None)
+        live = bool(state.get("live")) and state.get("enabled", True)
+        self._watch_live(live)
+        self._preview(
+            None if live else kb.get("effect") if kb.get("mode") == "effect" and state.get("enabled", True) else None
+        )
+        if live:
+            self.info.set_label(
+                "Live: a client draws on the keyboard (the spectrum analyzer, the ripple, the key-map wizard); "
+                "shown here as the keyboard shows it."
+            )
+            return
         if kb.get("mode") == "static":
             base = tuple(kb["base"]) if kb.get("base") else None
             colors = dict.fromkeys(self.view.board.all_ids(), base) if base else {}
@@ -646,6 +656,31 @@ class KeyboardPage(Gtk.Box):
         if not state.get("enabled", True):
             text += " Lighting is off."
         self.info.set_label(text)
+
+    # --- live mode (spectrum analyzer, ripple, wizard): the service's colors ---
+    LIVE_MS = 50
+
+    def _watch_live(self, on):
+        if on == bool(getattr(self, "live_timer", None)):
+            return
+        if not on:
+            GLib.source_remove(self.live_timer)
+            self.live_timer = None
+            return
+        self.live_busy = False
+
+        def done(res, err):
+            self.live_busy = False
+            if err is None and res and self.live_timer:
+                self.view.set_colors({i: (r, g, b) for i, r, g, b in res[0]})
+
+        def poll():
+            if self.view.get_mapped() and not self.live_busy:  # one request at a time; none while hidden
+                self.live_busy = True
+                self.win.client.call("GetLiveFrame", None, done)
+            return True
+
+        self.live_timer = GLib.timeout_add(self.LIVE_MS, poll)
 
     # --- live preview of the running effect -----------------------------------
     PREVIEW_MS = 42  # ~24 frames/s, the service's rate for software effects

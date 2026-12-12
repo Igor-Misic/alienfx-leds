@@ -42,7 +42,7 @@ for _lib in (Path(__file__).resolve().parent.parent / "src", Path("/usr/local/li
     if (_lib / "alienfix" / "keycodes.py").is_file():
         sys.path.insert(0, str(_lib))
         break
-from alienfix.effects import RIPPLE_SPEED, RIPPLE_SPEEDS, SOFTWARE, SYNCED
+from alienfix.effects import RIPPLE_SPEED, RIPPLE_SPEEDS, SOFTWARE, SYNCED, any_renderer
 from alienfix.keycodes import load_evdev_names
 
 APP_ID = "io.github.zeecka.AlienFix"
@@ -630,6 +630,17 @@ class KeyboardPage(Gtk.Box):
                 "PC…”: each LED blinks in turn and you show which key it is."
             )
             return
+        live = bool(state.get("live")) and state.get("enabled", True)
+        self._watch_live(live)
+        self._preview(
+            None if live else kb.get("effect") if kb.get("mode") == "effect" and state.get("enabled", True) else None
+        )
+        if live:
+            self.info.set_label(
+                "Live: a client draws on the keyboard (the spectrum analyzer, the ripple, the key-map wizard); "
+                "shown here as the keyboard shows it."
+            )
+            return
         if kb.get("mode") == "static":
             base = tuple(kb["base"]) if kb.get("base") else None
             colors = dict.fromkeys(self.view.board.all_ids(), base) if base else {}
@@ -637,15 +648,84 @@ class KeyboardPage(Gtk.Box):
             self.view.set_colors(colors)
             text = "Static mode: per-key colors."
         else:
-            self.view.set_colors({})
             name = EFFECT_LABEL.get(kb.get("effect", {}).get("name"), "?")
             text = (
-                f"Effect running ({name}). Per-key colors are kept by the service; "
+                f"Effect running ({name}), shown here as it runs. Per-key colors are kept by the service; "
                 "applying a color switches back to static mode."
             )
         if not state.get("enabled", True):
             text += " Lighting is off."
         self.info.set_label(text)
+
+    # --- live mode (spectrum analyzer, ripple, wizard): the service's colors ---
+    LIVE_MS = 50
+
+    def _watch_live(self, on):
+        if on == bool(getattr(self, "live_timer", None)):
+            return
+        if not on:
+            GLib.source_remove(self.live_timer)
+            self.live_timer = None
+            return
+        self.live_busy = False
+
+        def done(res, err):
+            self.live_busy = False
+            if err is None and res and self.live_timer:
+                self.view.set_colors({i: (r, g, b) for i, r, g, b in res[0]})
+
+        def poll():
+            if self.view.get_mapped() and not self.live_busy:  # one request at a time; none while hidden
+                self.live_busy = True
+                self.win.client.call("GetLiveFrame", None, done)
+            return True
+
+        self.live_timer = GLib.timeout_add(self.LIVE_MS, poll)
+
+    # --- live preview of the running effect -----------------------------------
+    PREVIEW_MS = 42  # ~24 frames/s, the service's rate for software effects
+
+    def _preview(self, effect):
+        """Animate the drawing with the running effect, with the same renderers
+        the service uses (software effects) or their look-alikes (firmware
+        effects), so the page shows what the keyboard shows."""
+        key = effect and (
+            effect.get("name"),
+            effect.get("tempo"),
+            tuple(effect.get("c1", ())),
+            tuple(effect.get("c2", ())),
+        )
+        if key == getattr(self, "preview_key", None):
+            return
+        self.preview_key = key
+        if getattr(self, "preview_timer", None):
+            GLib.source_remove(self.preview_timer)
+            self.preview_timer = None
+        if not effect:
+            return
+        try:
+            render = any_renderer(effect["name"])
+        except KeyError:
+            self.view.set_colors({})
+            return
+        caps = [c for c in self.view.board.caps.values() if c.ids]
+        pos = {c.name: (c.u, c.v) for c in caps}
+        width = self.view.board.width
+        tempo, c1, c2 = (
+            effect.get("tempo", 7),
+            tuple(effect.get("c1", (255, 0, 0))),
+            tuple(effect.get("c2", (0, 0, 255))),
+        )
+        start = time.monotonic()
+
+        def frame():
+            if self.view.get_mapped():  # nothing to draw while the page or the window is hidden
+                colors = render(pos, width, time.monotonic() - start, tempo, c1, c2)
+                self.view.set_colors({i: tuple(colors[c.name]) for c in caps for i in c.ids})
+            return True
+
+        frame()
+        self.preview_timer = GLib.timeout_add(self.PREVIEW_MS, frame)
 
 
 class EffectsPage(Adw.PreferencesPage):

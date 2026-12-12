@@ -635,6 +635,10 @@ class KeyboardPage(Gtk.Box):
 
     def update(self, state):
         kb = state.get("keyboard", {})
+        base = tuple(kb["base"]) if kb.get("base") else None
+        if base and base != getattr(self, "last_base", None):  # remember the last static color
+            self.last_base = base
+            self.color.set_rgba(rgba_from_rgb(base))
         if not self.view.board.all_ids():
             self.info.set_label(
                 "No key map for this PC yet. Open Machine → “Create a key map for this "
@@ -869,6 +873,17 @@ class EffectsPage(Adw.PreferencesPage):
         eid = self._effect_id()
         if eid is None:
             return
+        prev, self.shown_effect = getattr(self, "shown_effect", None), eid
+        if eid != prev and not self.syncing:  # each kind keeps its own colors
+            if prev == "static":
+                self.static_pick = rgb_from_rgba(self.c1.get_rgba())
+            elif prev is not None:
+                self.effect_pick = (rgb_from_rgba(self.c1.get_rgba()), rgb_from_rgba(self.c2.get_rgba()))
+            if eid == "static" and getattr(self, "static_pick", None):
+                self.c1.set_rgba(rgba_from_rgb(self.static_pick))
+            elif eid != "static" and prev == "static" and getattr(self, "effect_pick", None):
+                self.c1.set_rgba(rgba_from_rgb(self.effect_pick[0]))
+                self.c2.set_rgba(rgba_from_rgb(self.effect_pick[1]))
         n = EFFECT_COLORS[eid]
         self.row1.set_visible(n >= 1)
         self.row2.set_visible(n >= 2)
@@ -932,15 +947,30 @@ class EffectsPage(Adw.PreferencesPage):
                 self.win.call("SetZoneEffect", GLib.Variant("(ssy(yyy)(yyy))", (t, eid, tempo, c1, c2)))
 
     def update(self, state):
-        eff = state.get("keyboard", {}).get("effect")
-        if not eff or eff == self.last_effect or self.targets() != ["keyboard"]:
+        kb = state.get("keyboard", {})
+        eff, base = kb.get("effect"), tuple(kb["base"]) if kb.get("base") else None
+        seen = (kb.get("mode"), base, eff)
+        if seen == self.last_effect or self.targets() != ["keyboard"]:
             return
-        self.last_effect = eff
-        if state.get("keyboard", {}).get("mode") == "effect" and eff.get("name") in self.entries:
-            self.combo.set_selected(self.entries.index(eff["name"]))
-        self.tempo.set_value(eff.get("tempo", 7))
-        self.c1.set_rgba(rgba_from_rgb(eff.get("c1", (255, 0, 0))))
-        self.c2.set_rgba(rgba_from_rgb(eff.get("c2", (0, 0, 255))))
+        self.last_effect = seen
+        # the service remembers both the static color and the last effect: start from them
+        if base:
+            self.static_pick = base
+        if eff:
+            self.effect_pick = (tuple(eff.get("c1", (255, 0, 0))), tuple(eff.get("c2", (0, 0, 255))))
+            self.tempo.set_value(eff.get("tempo", 7))
+        name = "static" if kb.get("mode") == "static" else eff and eff.get("name")
+        self.syncing = True
+        if name in self.entries:
+            self.combo.set_selected(self.entries.index(name))
+        self.shown_effect = self._effect_id()
+        if self.shown_effect == "static" and base:
+            self.c1.set_rgba(rgba_from_rgb(base))
+        elif eff:
+            self.c1.set_rgba(rgba_from_rgb(self.effect_pick[0]))
+            self.c2.set_rgba(rgba_from_rgb(self.effect_pick[1]))
+        self.syncing = False
+        self._on_effect()
 
 
 class ChassisPage(Adw.PreferencesPage):

@@ -69,6 +69,7 @@ EFFECTS = [
     ("starlight", "Starlight (stars on background)", 2),
     ("matrix", "Matrix rain (drops on background)", 2),
     ("analyzer", "Spectrum analyzer (sound)", 0),  # app only: alienfix spectrum, not a service effect
+    ("lightshow", "Light show (sound)", 0),  # app only: alienfix lightshow
     ("gradient", "Gradient (left → right)", 2),
 ]
 EFFECT_LABEL = {e: label for e, label, _n in EFFECTS}
@@ -76,21 +77,31 @@ EFFECT_COLORS = {e: n for e, _l, n in EFFECTS}
 ZONE_NATIVE = ("static", "pulse", "morph")  # the chassis controller's own actions
 SPECTRUM_UNIT = "alienfix-spectrum"
 SPECTRUM_SOURCES = [("speakers", "What the laptop plays"), ("mic", "Microphone")]
+SOUND_EFFECTS = ("analyzer", "lightshow")  # drawn from the sound by a client in this session, not by the service
+LIGHTSHOW_STYLES = [  # alienfix.lightshow.STYLES (kept here: that module needs numpy)
+    ("pulse", "Pulse: the whole keyboard throbs with the bass"),
+    ("burst", "Burst: every beat sends a ring out from the middle"),
+    ("sparkle", "Sparkle: keys flash with the music, colored by pitch"),
+    ("wave", "Wave: every beat sends a band of color across"),
+    ("mirror", "Mirror: a meter from the middle out, wider when louder"),
+]
 
 
 def spectrum_available():
     return bool(importlib.util.find_spec("numpy") and shutil.which("parec") and shutil.which("systemd-run"))
 
 
-def spectrum(source=None):
-    """Start the keyboard spectrum analyzer ("speakers" or "mic"), or stop it (None).
-    It is `alienfix spectrum` as a user service, so it outlives the app; while it
+def spectrum(source=None, style=None):
+    """Start the keyboard spectrum analyzer, or the light show in a style, from
+    "speakers" or "mic"; or stop it (source None). It is `alienfix spectrum` /
+    `alienfix lightshow` as a user service, so it outlives the app; while it
     runs, its live frames cover whatever the keyboard is set to."""
     script = f"systemctl --user stop {SPECTRUM_UNIT} 2>/dev/null"
     if source:
         cli = shlex.quote(shutil.which("alienfix") or "/usr/local/bin/alienfix")
-        speakers = " --speakers" if source == "speakers" else ""
-        script += f"; exec systemd-run --user --unit={SPECTRUM_UNIT} --collect {cli} spectrum{speakers}"
+        args = f"lightshow --style {shlex.quote(style)}" if style else "spectrum"
+        args += " --speakers" if source == "speakers" else ""
+        script += f"; exec systemd-run --user --unit={SPECTRUM_UNIT} --collect {cli} {args}"
     Gio.Subprocess.new(["sh", "-c", script], Gio.SubprocessFlags.NONE)
 
 
@@ -798,6 +809,12 @@ class EffectsPage(Adw.PreferencesPage):
             )
         )
         group.add(self.source)
+        self.style = full_names(
+            Adw.ComboRow(
+                title="Style", model=Gtk.StringList.new([label for _s, label in LIGHTSHOW_STYLES]), use_subtitle=True
+            )
+        )
+        group.add(self.style)
         self.row1, self.c1 = color_row("Color 1", (255, 0, 0))
         group.add(self.row1)
         self.row2, self.c2 = color_row("Color 2", (0, 0, 255))
@@ -831,7 +848,11 @@ class EffectsPage(Adw.PreferencesPage):
         kb = "keyboard" in chosen
         zone_fx = [set(self.zones[t].get("effects", ["static"])) for t in chosen if t != "keyboard"]
         # the spectrum analyzer runs here, not in the service: per-key keyboard alone
-        here = {"analyzer"} if chosen == ["keyboard"] and self.kb_type == "per-key" and spectrum_available() else set()
+        here = (
+            set(SOUND_EFFECTS)
+            if chosen == ["keyboard"] and self.kb_type == "per-key" and spectrum_available()
+            else set()
+        )
         self.entries = [
             e for e, _l, _n in EFFECTS if (not kb or e in self.available | here) and all(e in fx for fx in zone_fx)
         ]
@@ -853,8 +874,9 @@ class EffectsPage(Adw.PreferencesPage):
         self.row2.set_visible(n >= 2)
         self.row1.set_title({"starlight": "Star color", "matrix": "Rain color"}.get(eid, "Color 1"))
         self.row2.set_title("Background" if eid in ("starlight", "matrix") else "Color 2")
-        self.tempo.set_visible(eid not in ("static", "gradient", "analyzer"))
-        self.source.set_visible(eid == "analyzer")
+        self.tempo.set_visible(eid not in ("static", "gradient", *SOUND_EFFECTS))
+        self.source.set_visible(eid in SOUND_EFFECTS)
+        self.style.set_visible(eid == "lightshow")
         lines = []
         for t in self.targets():
             name = dict(self.targets_spec)[t]
@@ -868,11 +890,12 @@ class EffectsPage(Adw.PreferencesPage):
                 )
                 if eid == "static":
                     how = "whole keyboard, one color"
-                if eid == "analyzer":
+                if eid in SOUND_EFFECTS:
                     how = (
-                        "bars from the sound, low notes on the left; runs in the background "
-                        "and keeps going after the app closes, until another keyboard color or effect"
-                    )
+                        "bars from the sound, low notes on the left"
+                        if eid == "analyzer"
+                        else "colors from the sound, in the style chosen above"
+                    ) + "; runs in the background, also after the app closes, until another keyboard effect"
             elif eid in ("static", "gradient"):
                 how = "controller static color"
             elif eid in ZONE_NATIVE:
@@ -891,8 +914,9 @@ class EffectsPage(Adw.PreferencesPage):
         eid = self._effect_id()
         if eid is None:
             return
-        if eid == "analyzer":
-            spectrum(SPECTRUM_SOURCES[self.source.get_selected()][0])
+        if eid in SOUND_EFFECTS:
+            style = LIGHTSHOW_STYLES[self.style.get_selected()][0] if eid == "lightshow" else None
+            spectrum(SPECTRUM_SOURCES[self.source.get_selected()][0], style)
             return
         if "keyboard" in self.targets():
             spectrum(None)  # the keyboard shows the new effect once the analyzer is gone

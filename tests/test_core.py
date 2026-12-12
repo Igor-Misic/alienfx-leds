@@ -651,6 +651,45 @@ class ChassisOrder(unittest.TestCase):
         self.assertEqual(d.elc_lights, [2, 3, 0, 1])
 
 
+@unittest.skipUnless(importlib.util.find_spec("numpy"), "the light show needs numpy")
+class LightShow(unittest.TestCase):
+    """alienfix lightshow: styles driven by the same sound as the analyzer."""
+
+    def setUp(self):
+        from alienfix import lightshow, spectrum
+
+        self.L, self.S, self.np = lightshow, spectrum, spectrum.np
+        keys = {str(i): {"u": i % 20 + 0.5, "v": i // 20 + 0.5} for i in range(120)}
+        self.layout = {"keys": keys, "chassis": {"width": 20.0}}
+        t = self.np.arange(spectrum.RATE * 3) / spectrum.RATE
+        self.kick = 0.8 * self.np.sin(2 * self.np.pi * 55 * t) * self.np.exp(-(t % 0.5) / 0.08)  # 2 a second
+
+    def play(self, draw, sound):
+        buf, out = self.np.zeros(self.S.WINDOW), []
+        for i in range(0, len(sound) - self.S.HOP, self.S.HOP):
+            buf = self.np.concatenate((buf[self.S.HOP :], sound[i : i + self.S.HOP]))
+            out.append(draw(buf, self.S.HOP / self.S.RATE))
+        return out
+
+    def test_a_kick_drum_is_heard_as_beats(self):
+        snd = self.L.Sound(20)
+        beats = sum(f["beat"] for f in self.play(snd, self.kick))
+        self.assertTrue(5 <= beats <= 7, beats)  # 3 s at 2 a second
+
+    def test_every_style_lights_keys_with_music_and_none_in_silence(self):
+        for style in self.L.STYLES:
+            with self.subTest(style=style):
+                frames = self.play(self.L.drawer(style, self.layout, seed=1), self.kick)
+                self.assertEqual(len(frames[-1]), 120)
+                self.assertTrue(any(r + g + b > 60 for f in frames for _i, r, g, b in f))
+                quiet = self.play(self.L.drawer(style, self.layout, seed=1), self.np.zeros(len(self.kick)))
+                self.assertFalse(any(r + g + b > 60 for _i, r, g, b in quiet[-1]))
+
+    def test_unknown_style_is_refused(self):
+        with self.assertRaises(ValueError):
+            self.L.drawer("disco", self.layout)
+
+
 @unittest.skipUnless(importlib.util.find_spec("numpy"), "the spectrum analyzer needs numpy")
 class Spectrum(unittest.TestCase):
     """alienfix spectrum: low notes on the left, bars grow from the row nearest the user."""

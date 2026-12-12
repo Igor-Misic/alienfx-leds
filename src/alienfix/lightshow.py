@@ -21,11 +21,14 @@ STYLES = {
     "burst": "Burst: every beat sends a ring of color out from the middle",
     "sparkle": "Sparkle: keys flash with the music, more when it is loud, colored by pitch",
     "wave": "Wave: every beat sends a band of color across the keyboard",
-    "mirror": "Mirror: a meter from the middle out to both sides, wider when louder",
+    "mirror": "Mirror: a meter from the middle out to both sides, wider with more bass",
 }
-BEAT_JUMP = 1.4  # bass this many times its recent average: a beat
-BEAT_GAP = 0.18  # s, at most ~5 beats a second
-BEAT_FLOOR = 0.15  # bass level under which nothing counts as a beat
+BEAT_JUMP = 1.6  # bass energy this many times its recent average: a beat
+BEAT_GAP = 0.15  # s, at most ~6 beats a second
+BEAT_MEMORY = 0.4  # s, the "recent" in recent average
+AGC_FALL = 3.0  # dB/s: how fast the automatic range follows the music
+AGC_SPAN = 15.0  # dB, the smallest range mapped to 0..1, so noise is not blown up
+QUIET_DBFS = -70.0  # bass or overall quieter than this: silence
 BLACK = (0, 0, 0)
 
 
@@ -34,27 +37,53 @@ def hue(h, k=1.0):
     return (round(r * 255), round(g * 255), round(b * 255))
 
 
+class Range:
+    """Automatic range in dB: 0..1 from the quietest to the loudest lately.
+    Jumps out at once, creeps back in, so every song uses the whole range."""
+
+    def __init__(self):
+        self.lo = self.hi = None
+
+    def __call__(self, db, dt):
+        if self.lo is None:
+            self.lo, self.hi = db - AGC_SPAN / 2, db + AGC_SPAN / 2
+        self.hi = max(db, self.hi - AGC_FALL * dt)
+        self.lo = min(db, self.lo + AGC_FALL * dt)
+        span = max(self.hi - self.lo, AGC_SPAN)
+        return max(0.0, min(1.0, (db - (self.hi - span)) / span))
+
+
 class Sound:
-    """Turns band levels into the few numbers the styles use."""
+    """Turns the audio into the few numbers the styles use: band heights (the
+    analyzer's, 0..1), bass and loud (0..1, each on its own automatic range),
+    where the energy sits (center, 0 low .. 1 high), a beat flag and a color
+    drift that steps on every beat."""
 
     def __init__(self, n):
         self.bars, self.n = Bars(n), n
-        self.avg, self.since, self.drift = 0.0, 1.0, 0.0
+        self.bass_range, self.loud_range, self.center_range = Range(), Range(), Range()
+        self.avg, self.since, self.drift = None, 1.0, 0.0
 
     def __call__(self, samples, dt):
-        heights = self.bars(samples, dt)  # 0..1, drop slowly: the visible level
-        level = self.bars.level  # 0..1, this frame
+        heights = self.bars(samples, dt)
+        power = 10 ** (self.bars.db / 10)  # linear energy per band, smoothed
         low = max(1, self.n // 5)
-        bass = float(level[:low].mean())
-        loud = float(heights.mean())
-        total = float(level.sum())
-        center = float((level * np.arange(self.n)).sum() / total / (self.n - 1)) if total > 1e-6 else 0.0
+        bass_e, total_e = float(power[:low].sum()), float(power.sum())
+        bass_db, total_db = 10 * math.log10(bass_e + 1e-12), 10 * math.log10(total_e + 1e-12)
+        quiet = total_db < QUIET_DBFS
+        bass = 0.0 if quiet or bass_db < QUIET_DBFS else self.bass_range(bass_db, dt)
+        loud = 0.0 if quiet else self.loud_range(total_db, dt)
+        # where the energy sits, in bands (a log-frequency scale), on its own range
+        c = float((power * np.arange(self.n)).sum() / total_e / (self.n - 1)) if total_e > 1e-12 else 0.0
+        center = 0.0 if quiet else self.center_range(20 * c, dt)
         self.since += dt
-        beat = bass > BEAT_FLOOR and bass > BEAT_JUMP * self.avg + 0.05 and self.since > BEAT_GAP
+        self.avg = bass_e if self.avg is None else self.avg
+        beat = not quiet and bass_e > BEAT_JUMP * self.avg and self.since > BEAT_GAP and bass > 0.3
         if beat:
             self.since = 0.0
-        self.avg += (bass - self.avg) * min(1.0, dt / 0.5)  # ~0.5 s memory
-        self.drift += dt * (0.02 + 0.1 * loud)  # colors wander faster when it is loud
+            self.drift += 0.09  # a new color on every beat
+        self.avg += (bass_e - self.avg) * min(1.0, dt / BEAT_MEMORY)
+        self.drift += dt * 0.03 * loud
         return {"heights": heights, "bass": bass, "loud": loud, "center": center, "beat": beat}
 
 
@@ -73,29 +102,35 @@ class Show:
         self.rings = []  # (birth time, hue) for burst and wave
         self.glow = {}  # id -> (strength, hue) for sparkle
         self.pulse = 0.0
+        self.last_beat = 0.0
 
     def __call__(self, s, dt, drift=0.0):
         self.t += dt
+        if s["beat"]:
+            self.last_beat = self.t
+        elif s["loud"] > 0.5 and self.t - self.last_beat > 1.0:  # no beat to follow: keep moving anyway
+            s = {**s, "beat": True}
+            self.last_beat = self.t
         return [(i, *c) for i, c in getattr(self, "_" + self.style)(s, dt, drift).items()]
 
     def _pulse(self, s, dt, drift):
-        self.pulse = max(s["bass"], self.pulse - 2.5 * dt)  # rise at once, fade fast
-        color = hue(0.75 * s["center"] + drift, 0.08 + 0.92 * self.pulse)
+        self.pulse = 1.0 if s["beat"] else max(s["bass"] ** 1.5, self.pulse - 3.0 * dt)  # rise at once, fade fast
+        color = hue(0.4 * s["center"] + drift, 0.05 + 0.95 * self.pulse)
         return dict.fromkeys(self.pos, color)
 
     def _burst(self, s, dt, drift):
         if s["beat"]:
-            self.rings.append((self.t, 0.75 * s["center"] + drift))
-        speed = 18.0  # key units per second
+            self.rings.append((self.t, 0.4 * s["center"] + drift))
+        speed = 16.0  # key units per second
         reach = math.hypot(self.width / 2, 4.0) + 2
         self.rings = [(b, h) for b, h in self.rings if (self.t - b) * speed < reach][-6:]
-        base = 0.06 + 0.2 * s["loud"]
+        base = 0.15 * s["bass"]
         out = {}
         for i, (u, v) in self.pos.items():
             r = math.hypot(u - self.cu, (v - self.cv) * 1.6)
             best, color = base, hue(drift, base)
             for born, h in self.rings:
-                k = 1 - abs(r - (self.t - born) * speed) / 1.5
+                k = 1 - abs(r - (self.t - born) * speed) / 2.0
                 if k > best:
                     best, color = k, hue(h, k)
             out[i] = color
@@ -103,10 +138,12 @@ class Show:
 
     def _sparkle(self, s, dt, drift):
         heights = s["heights"]
-        chance = dt * 40 * s["loud"] ** 1.5  # flashes per key per second: none in silence, more when loud
+        chance = dt * 6 * s["loud"] ** 3  # flashes per key per second: none in silence, more when loud
+        if s["beat"]:
+            chance = 0.2  # a shower on every beat
         for i, (u, _v) in self.pos.items():
             band = min(self.n - 1, int(u / self.width * self.n))
-            if self.rng.random() < chance * (0.3 + heights[band]):
+            if self.rng.random() < chance * (0.4 + heights[band]):
                 self.glow[i] = (0.4 + 0.6 * heights[band], band / self.n * 0.8 + drift)
         out = {}
         for i in self.pos:
@@ -122,8 +159,8 @@ class Show:
 
     def _wave(self, s, dt, drift):
         if s["beat"]:
-            self.rings.append((self.t, 0.75 * s["center"] + drift))
-        speed = 1.2 * self.width  # crosses in under a second
+            self.rings.append((self.t, 0.4 * s["center"] + drift))
+        speed = 1.5 * self.width  # crosses in two thirds of a second
         self.rings = [(b, h) for b, h in self.rings if (self.t - b) * speed < self.width + 4][-6:]
         out = {}
         for i, (u, _v) in self.pos.items():
@@ -137,15 +174,21 @@ class Show:
         return out
 
     def _mirror(self, s, dt, drift):
-        reach = s["loud"] ** 0.7 * (self.width / 2 + 0.5)
+        self.pulse = 1.0 if s["beat"] else max(0.0, self.pulse - 4.0 * dt)
+        reach = s["bass"] ** 1.2 * (self.width / 2 + 0.5)  # the bass moves more than the overall level
         out = {}
         for i, (u, _v) in self.pos.items():
             d = abs(u - self.cu)
             if d <= reach:
-                out[i] = hue(drift + 0.33 * d / (self.width / 2), 1.0 if reach - d > 0.5 else 0.5 + reach - d)
+                k = 1.0 if reach - d > 0.5 else 0.5 + reach - d
+                out[i] = _whiten(hue(drift + 0.33 * d / (self.width / 2), k), 0.5 * self.pulse)  # flash on beats
             else:
                 out[i] = BLACK
         return out
+
+
+def _whiten(c, k):
+    return tuple(round(v + (255 - v) * k * (1 if any(c) else 0)) for v in c)
 
 
 def drawer(style, layout, n=20, seed=None):

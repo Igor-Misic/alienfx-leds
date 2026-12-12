@@ -83,7 +83,7 @@ LIGHTSHOW_STYLES = [  # alienfix.lightshow.STYLES (kept here: that module needs 
     ("burst", "Burst: every beat sends a ring out from the middle"),
     ("sparkle", "Sparkle: keys flash with the music, colored by pitch"),
     ("wave", "Wave: every beat sends a band of color across"),
-    ("mirror", "Mirror: a meter from the middle out, wider when louder"),
+    ("mirror", "Mirror: a meter from the middle out, wider with more bass"),
 ]
 
 

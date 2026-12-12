@@ -191,7 +191,8 @@ one.
 sound), **burst** (every beat sends a ring of color out from the middle),
 **sparkle** (keys flash with the music, more when it is loud, colored by
 pitch), **wave** (every beat sends a band of color across) and **mirror** (a
-meter from the middle out to both sides). Beats are jumps in the bass. In the
+meter from the middle out to both sides, wider with more bass). Beats are jumps
+in the bass energy; every style keeps moving when a song has no clear beat. In the
 app, both are under Effects (keyboard only), with the sound source and style,
 and the Keyboard page shows them as the keyboard does.
 

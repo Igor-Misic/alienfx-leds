@@ -223,7 +223,8 @@ class Daemon:
             if enabled:  # lighting off: a live client (sound effect) does not light the keys either
                 self.hw.keyboard_frame(sorted(job["frame"].items()), enter_custom=job.get("enter", False))
                 self.live_frames += 1
-            return
+            if not job.get("full"):  # a full update merged with this frame (lights off/on) still runs
+                return
         if live and enabled:  # back from off, or the brightness changed: per-key mode, the live colors
             self.soft_on = False
             with self.lock:
@@ -290,19 +291,23 @@ class Daemon:
                 if part != "all":  # a loop restarts on play: then every state goes, to keep the clock
                     todo = [s for s in todo if held.get((i, s)) != blocks[s]]
                 if todo:
+                    for s in todo:  # unknown until sent: a failure halfway leaves them to send again
+                        held.pop((i, s), None)
                     self.hw.power(*ac, index=i, battery=battery, sleep=sleep, slowdown=slowdown, states=todo)
                     held.update({(i, s): blocks[s] for s in todo})
 
         # The whole power sequence takes ~2 s. It goes first when it sets the
         # clock of the other loops. Otherwise the state the button shows now
         # goes first (~0.45 s), then the other zones, then the other states.
-        if job.get("power") and power_loops:
-            send_power("all")
-            self.fx_epoch = time.monotonic()  # the play command just ran
-            job["zones"] = True  # the other loops follow the new clock
-        elif job.get("power"):
-            send_power("awake")
-        self.__dict__.get("power_shown", threading.Event()).set()  # the keyboard may change now
+        try:
+            if job.get("power") and power_loops:
+                send_power("all")
+                self.fx_epoch = time.monotonic()  # the play command just ran
+                job["zones"] = True  # the other loops follow the new clock
+            elif job.get("power"):
+                send_power("awake")
+        finally:  # the keyboard may change now, also when the controller failed
+            self.__dict__.get("power_shown", threading.Event()).set()
         if job.get("zones"):
             # index order, as verified on the m15 R7
             plain = sorted(
@@ -447,9 +452,16 @@ class Daemon:
         HotkeyPressed. Any other state ends live mode: a sound effect still
         drawing stops at its next frame."""
         with self.lock:
-            hk = self.state.data["hotkey"]
-            i = hk["current"] = (hk["current"] + 1) % len(hk["states"])
-            s = dict(hk["states"][i])
+            hk, enabled = self.state.data["hotkey"], self.state.data["enabled"]
+            n = len(hk["states"])
+            for step in range(1, n + 1):  # skip a state that changes nothing now (lights switched elsewhere)
+                i = (hk["current"] + step) % n
+                s = dict(hk["states"][i])
+                if not self._hotkey_noop(s["name"], enabled):
+                    break
+            hk["current"] = i
+        if s["name"] not in (*validate.HOTKEY_KEEP, *self._hotkey_effects()):
+            s["name"] = validate.HOTKEY_ON  # not on this keyboard (model changed): lights on, as set
         log.info("lighting key: state %d, %s", i + 1, s["name"])
         sound = s["name"] in validate.SOUND_EFFECTS
         if not sound and self.live_owner is not None:
@@ -466,6 +478,17 @@ class Daemon:
         self._changed(keyboard=True, zones=True, power=True, sync=True)
         self.conn.emit_signal(None, PATH, IFACE, "HotkeyPressed", GLib.Variant("(u)", (i,)))
         return GLib.SOURCE_REMOVE
+
+    def _hotkey_noop(self, name, enabled):
+        """A state that would change nothing: off while off, on (as set) while on."""
+        if name == validate.HOTKEY_OFF:
+            return not enabled
+        return name == validate.HOTKEY_ON and enabled and self.live_owner is None
+
+    def _hotkey_effects(self):
+        """What a hotkey state may run on this keyboard."""
+        sound = validate.SOUND_EFFECTS if self.kb_type == "per-key" else ()
+        return (*self._keyboard_effects(), *sound)
 
     def _light_key_present(self):
         return bool(keycodes.light_key_devices())
@@ -651,6 +674,7 @@ class Daemon:
             self._load_profile()
             self._sync_state()
         self.conn.emit_signal(None, PATH, IFACE, "LayoutChanged", None)
+        self.elc_worker.request(fresh=True)  # first: the new model's power button gets every state
         self._changed(keyboard=True, zones=True, power=True)
 
     def _need_per_key(self):
@@ -763,11 +787,16 @@ class Daemon:
         self._changed(keyboard=True)
 
     def m_SetHotkey(self, _s, states):
-        sound = validate.SOUND_EFFECTS if self.kb_type == "per-key" else ()
-        states = validate.hotkey(states, (*self._keyboard_effects(), *sound))
+        states = validate.hotkey(states, self._hotkey_effects())
         with self.lock:
             hk = self.state.data["hotkey"]
-            hk["states"], hk["current"] = states, min(hk["current"], len(states) - 1)
+            now = hk["states"][hk["current"]]
+            # Now stays on the same state when others are added or removed before it
+            if hk["current"] < len(states) and states[hk["current"]] == now:
+                current = hk["current"]
+            else:
+                current = states.index(now) if now in states else min(hk["current"], len(states) - 1)
+            hk["states"], hk["current"] = states, current
         self._changed()
 
     def m_BeginLive(self, sender):

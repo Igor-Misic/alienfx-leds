@@ -448,6 +448,105 @@ class Hotkey(unittest.TestCase):
         )
 
 
+class HotkeyPresses(unittest.TestCase):
+    """The service side of Fn + F12, with fake hardware, bus and workers."""
+
+    def daemon(self, names, current=0, enabled=True):
+        from alienfix import daemon
+
+        class Bus:
+            def __init__(self):
+                self.signals = []
+
+            def emit_signal(self, _dest, _path, _iface, name, params):
+                self.signals.append((name, params.unpack() if params else None))
+
+        class Worker:
+            def __init__(self):
+                self.jobs = []
+
+            def request(self, **job):
+                self.jobs.append(job)
+
+        self.tmp = tempfile.TemporaryDirectory()
+        d = daemon.Daemon.__new__(daemon.Daemon)
+        d.hw = type("Hw", (), {"presence": lambda self: {"usb": ()}})()
+        d.models, d.model_path, d.fx_epoch = models.load(ROOT / "data/models"), Path("/nonexistent"), None
+        d.dmi_product = lambda: "Alienware m17 R4"
+        d._load_model()
+        d.lock, d.conn, d.kb_worker, d.elc_worker = threading.Lock(), Bus(), Worker(), Worker()
+        d.live_owner, d.power_shown = None, threading.Event()
+        d._sync_keys = lambda: None
+        d._light_key_present = lambda: True
+        d.state = State(Path(self.tmp.name) / "s.json", [], d.zone_ids)
+        d.state.data["enabled"] = enabled
+        d.state.data["hotkey"] = {
+            "states": validate.hotkey([(n, 7, (128, 0, 0), (0, 0, 0), "speakers", "pulse") for n in names]),
+            "current": current,
+        }
+        return d
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_a_press_after_switching_the_lights_elsewhere_changes_something(self):
+        d = self.daemon(["off", "on"], current=1, enabled=False)  # lights switched off in the app
+        d._on_hotkey()
+        self.assertTrue(d.state.data["enabled"])  # first press: on, not "off" again
+        self.assertEqual(d.state.data["hotkey"]["current"], 1)
+        self.assertEqual(d.conn.signals[-1], ("HotkeyPressed", (1,)))
+
+    def test_lights_off_and_on_ask_the_keyboard_to_wait_for_the_button(self):
+        d = self.daemon(["off", "on"], current=1)
+        d._on_hotkey()
+        self.assertFalse(d.state.data["enabled"])
+        self.assertTrue(d.kb_worker.jobs[-1]["sync"])
+
+    def test_a_state_this_keyboard_lacks_turns_the_lights_on(self):
+        d = self.daemon(["off", "matrix"], current=0, enabled=False)
+        d._keyboard_effects = lambda: ["static"]  # e.g. after a model change
+        d._on_hotkey()
+        self.assertTrue(d.state.data["enabled"])
+        self.assertEqual(d.state.data["keyboard"]["mode"], "static")  # not set to matrix
+
+    def test_set_hotkey_keeps_now_on_the_same_state(self):
+        d = self.daemon(["off", "on", "static"], current=2)
+        keep = [(n, 7, (128, 0, 0), (0, 0, 0), "speakers", "pulse") for n in ("on", "static")]
+        d.m_SetHotkey(None, keep)  # "off", before the current state, removed
+        self.assertEqual(d.state.data["hotkey"]["current"], 1)
+
+    def test_current_must_be_a_number(self):
+        p = Path(self.daemon(["off", "on"]).state.path)
+        on = dict(zip(validate.HOTKEY_FIELDS, ("on", 7, [0, 0, 0], [0, 0, 0], "speakers", "pulse"), strict=True))
+        p.write_text(json.dumps({"hotkey": {"states": [on, on], "current": True}}), encoding="utf-8")
+        self.assertIs(type(State(p, IDS, ZONE_IDS).data["hotkey"]["current"]), int)
+
+
+class LiveFrames(unittest.TestCase):
+    def test_lights_off_merged_with_a_live_frame_still_darkens_the_keyboard(self):
+        from alienfix import daemon
+
+        calls = []
+        hw = type(
+            "Hw",
+            (),
+            {
+                "keyboard_frame": lambda self, pairs, enter_custom=False: calls.append("frame"),
+                "keyboard_static": lambda self, colors, bright: calls.append(("static", bright)),
+            },
+        )()
+        d = daemon.Daemon.__new__(daemon.Daemon)
+        d.kb_type, d.hw, d.lock, d.live_owner, d.live_colors = "per-key", hw, threading.Lock(), ":1.5", {}
+        d.power_shown, d.live_frames, d.soft_on = threading.Event(), 0, False
+        d.power_shown.set()
+        d._soft = lambda data: False
+        with tempfile.TemporaryDirectory() as tmp:
+            d.state = State(Path(tmp) / "s.json", [1, 2], [])
+            d.state.data["enabled"] = False
+            d._apply_keyboard({"frame": {1: (0, 255, 0)}, "full": True, "sync": True})
+        self.assertEqual(calls, [("static", 0)])  # dark; the frame is not drawn while off
+
+
 class ZoneEffects(unittest.TestCase):
     def test_zone_effect_validation(self):
         for bad in (("plasma", 5), ("pulse", 0), ("pulse;x", 5), ("", 5)):
@@ -775,6 +874,37 @@ class ChassisOrder(unittest.TestCase):
         d.state.data["enabled"] = False
         d._apply_chassis({"power": True, "zones": True})
         self.assertEqual(seen, [("power", False), ("zones", True), ("power", True)])
+
+    def test_keyboard_does_not_wait_when_the_power_button_fails(self):
+        d = self.sent()[1]
+        d.power_shown = threading.Event()
+
+        def broken(*a, **kw):
+            raise OSError("controller gone")
+
+        d.hw.power = broken
+        d.state.data["enabled"] = False
+        with self.assertRaises(OSError):
+            d._apply_chassis({"power": True, "zones": True})
+        self.assertTrue(d.power_shown.is_set())
+
+    def test_a_failed_power_send_is_sent_again(self):
+        d = self.sent()[1]
+        d.state.data["zones"]["power-sleep"] = [0, 0, 0]
+        d._apply_chassis({"power": True, "fresh": True})
+        good = d.hw.power
+
+        def broken(*a, **kw):
+            raise OSError("halfway")
+
+        d.hw.power = broken
+        d.state.data["enabled"] = False
+        with self.assertRaises(OSError):
+            d._apply_chassis({"power": True})
+        d.hw.power, d.state.data["enabled"] = good, True  # back to the colors held before
+        d.hw.calls.clear()
+        d._apply_chassis({"power": True})
+        self.assertEqual(d.hw.calls[0], ("power", [0x5C]))  # not skipped as unchanged
 
     def test_power_states_sent_alone_match_the_full_sequence(self):
         full = protocol.elc_power((1, 2, 3), battery=((4, 5, 6), None))

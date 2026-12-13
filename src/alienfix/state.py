@@ -98,7 +98,8 @@ class State:
         try:
             states = validate.hotkey([tuple(s[k] for k in validate.HOTKEY_FIELDS) for s in hk["states"]])
             current = hk.get("current")
-            current = current if isinstance(current, int) and 0 <= current < len(states) else 0
+            ok = isinstance(current, int) and not isinstance(current, bool) and 0 <= current < len(states)
+            current = current if ok else 0
             d["hotkey"] = {"states": states, "current": current}
         except (KeyError, TypeError, AttributeError, validate.Invalid):
             pass

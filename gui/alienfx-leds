@@ -23,7 +23,6 @@ import os
 import re
 import shlex
 import shutil
-import subprocess
 import sys
 import time
 import warnings
@@ -117,20 +116,27 @@ def spectrum(source=None, style=None):
     run_sound(sound_args("lightshow" if style else "analyzer", source, style) if source else None)
 
 
-def running_sound():
-    """The alienfix arguments of the sound effect running in this session, or None."""
+def running_sound(then):
+    """then(args): the alienfix arguments of the sound effect running in this
+    session, or None. Asynchronous: the main loop does not wait for systemctl."""
     try:
-        out = subprocess.run(
+        proc = Gio.Subprocess.new(
             ["systemctl", "--user", "show", SPECTRUM_UNIT, "-p", "ActiveState", "-p", "ExecStart"],
-            capture_output=True,
-            text=True,
-            timeout=3,
-            check=False,
-        ).stdout
-    except (OSError, subprocess.SubprocessError):
-        return None
-    argv = re.search(r"argv\[\]=(.*?) ;", out)
-    return argv.group(1).split()[1:] if "ActiveState=active" in out and argv else None
+            Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE,
+        )
+    except GLib.Error:
+        then(None)
+        return
+
+    def done(p, res):
+        try:
+            _ok, out, _err = p.communicate_utf8_finish(res)
+        except GLib.Error:
+            out = ""
+        argv = re.search(r"argv\[\]=(.*?) ;", out or "")
+        then(argv.group(1).split()[1:] if "ActiveState=active" in (out or "") and argv else None)
+
+    proc.communicate_utf8_async(None, None, done)
 
 
 ICONS = Path("/usr/local/share/alienfix/icons")  # installed page icons (data/icons/symbolic)
@@ -1411,8 +1417,9 @@ class HotkeyPage(Adw.PreferencesPage):
         i = self.states.index(st)
         self.group.remove(st.row)
         self.states.pop(i)
-        if self.current >= len(self.states):
-            self.current = 0
+        if i < self.current:
+            self.current -= 1  # Now stays on the same state (the service does the same)
+        self.current = min(self.current, len(self.states) - 1)
         self.changed()
 
     def _send(self):
@@ -1424,7 +1431,11 @@ class HotkeyPage(Adw.PreferencesPage):
             return
         self.last_effect = state.get("keyboard", {}).get("effect", {}).get("name")
         self.current = hk.get("current", 0)
-        if len(hk["states"]) != len(self.states):
+        unknown = [st["name"] for st in hk["states"] if st["name"] not in self.entries]
+        for name in dict.fromkeys(unknown):  # set elsewhere (CLI): shown and kept as it is
+            self.entries.append(name)
+            self.labels[name] = f"{EFFECT_LABEL.get(name, name)} (not available here)"
+        if unknown or len(hk["states"]) != len(self.states):
             self._build(hk["states"])
         else:
             self.syncing = True
@@ -2387,12 +2398,15 @@ class MainWindow(Adw.ApplicationWindow):
         """The service set the loop's next state; a sound effect is ours to start."""
         states = (self.last_state or {}).get("hotkey", {}).get("states", [])
         st = states[index] if 0 <= index < len(states) else None
-        if st and st["name"] in SOUND_EFFECTS:
-            args = sound_args(st["name"], st["source"], st["style"])
-            if running_sound() != args:
-                run_sound(args)
-        elif running_sound():
-            run_sound(None)  # the service already ended its live mode
+        want = sound_args(st["name"], st["source"], st["style"]) if st and st["name"] in SOUND_EFFECTS else None
+
+        def got(running):
+            if want and running != want:
+                run_sound(want)
+            elif not want and running:
+                run_sound(None)  # the service already ended its live mode
+
+        running_sound(got)
 
 
 class App(Adw.Application):

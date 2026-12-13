@@ -23,6 +23,7 @@ import os
 import re
 import shlex
 import shutil
+import subprocess
 import sys
 import time
 import warnings
@@ -50,7 +51,7 @@ APP_NAME = "AlienFX LEDs"
 BUS_NAME = "io.github.zeecka.AlienFix"
 OBJ_PATH = "/io/github/zeecka/AlienFix"
 IFACE = "io.github.zeecka.AlienFix1"
-PAGES = ("keyboard", "effects", "chassis", "ripple", "profile")
+PAGES = ("keyboard", "effects", "chassis", "ripple", "hotkey", "profile")
 MAX_ID = 254
 
 # Effect catalog: (id, label, color pickers used). The id is the effect name
@@ -75,8 +76,10 @@ EFFECTS = [
 EFFECT_LABEL = {e: label for e, label, _n in EFFECTS}
 EFFECT_COLORS = {e: n for e, _l, n in EFFECTS}
 ZONE_NATIVE = ("static", "pulse", "morph")  # the chassis controller's own actions
-SPECTRUM_UNIT = "alienfix-spectrum"
+TEST_BUS = os.environ.get("ALIENFIX_BUS") == "session"  # against tests/mock_daemon.py
+SPECTRUM_UNIT = "alienfix-spectrum-test" if TEST_BUS else "alienfix-spectrum"  # tests leave the real one alone
 SPECTRUM_SOURCES = [("speakers", "What the laptop plays"), ("mic", "Microphone")]
+HOTKEY_KEEP = ("off", "on", "last")  # Fn + F12 states that keep the keyboard's colors (validate.HOTKEY_KEEP)
 SOUND_EFFECTS = ("analyzer", "lightshow")  # drawn from the sound by a client in this session, not by the service
 LIGHTSHOW_STYLES = [  # alienfix.lightshow.STYLES (kept here: that module needs numpy)
     ("pulse", "Pulse: the whole keyboard throbs with the bass"),
@@ -91,18 +94,69 @@ def spectrum_available():
     return bool(importlib.util.find_spec("numpy") and shutil.which("parec") and shutil.which("systemd-run"))
 
 
-def spectrum(source=None, style=None):
-    """Start the keyboard spectrum analyzer, or the light show in a style, from
-    "speakers" or "mic"; or stop it (source None). It is `alienfix spectrum` /
-    `alienfix lightshow` as a user service, so it outlives the app; while it
-    runs, its live frames cover whatever the keyboard is set to."""
+def sound_args(name, source, style=None):
+    """alienfix arguments of a sound effect: analyzer or lightshow, from "speakers" or "mic"."""
+    args = ["lightshow", "--style", style or "pulse"] if name == "lightshow" else ["spectrum"]
+    return args + (["--speakers"] if source == "speakers" else [])
+
+
+def run_sound(args):
+    """Run `alienfix <args>` (a sound effect) as a user service, so it outlives
+    the app, or stop it (args None). While it runs, its live frames cover
+    whatever the keyboard is set to."""
     script = f"systemctl --user stop {SPECTRUM_UNIT} 2>/dev/null"
-    if source:
+    if args:
         cli = shlex.quote(shutil.which("alienfix") or "/usr/local/bin/alienfix")
-        args = f"lightshow --style {shlex.quote(style)}" if style else "spectrum"
-        args += " --speakers" if source == "speakers" else ""
-        script += f"; exec systemd-run --user --unit={SPECTRUM_UNIT} --collect {cli} {args}"
+        env = "-E ALIENFIX_BUS=session " if TEST_BUS else ""
+        script += f"; exec systemd-run --user --unit={SPECTRUM_UNIT} --collect {env}{cli} {shlex.join(args)}"
     Gio.Subprocess.new(["sh", "-c", script], Gio.SubprocessFlags.NONE)
+
+
+def spectrum(source=None, style=None):
+    """The spectrum analyzer, or the light show in a style (style given); None stops it."""
+    run_sound(sound_args("lightshow" if style else "analyzer", source, style) if source else None)
+
+
+def running_sound():
+    """The alienfix arguments of the sound effect running in this session, or None."""
+    try:
+        out = subprocess.run(
+            ["systemctl", "--user", "show", SPECTRUM_UNIT, "-p", "ActiveState", "-p", "ExecStart"],
+            capture_output=True,
+            text=True,
+            timeout=3,
+            check=False,
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    argv = re.search(r"argv\[\]=(.*?) ;", out)
+    return argv.group(1).split()[1:] if "ActiveState=active" in out and argv else None
+
+
+AUTOSTART = Path(GLib.get_user_config_dir(), "autostart", f"{APP_ID}.desktop")
+AUTOSTART_MARK = "X-AlienFix-Hotkey=true"
+
+
+def set_autostart(on):
+    """Start the app (in the tray) with the session while the Fn + F12 loop has a
+    sound effect: the app starts those. Only our own file is removed."""
+    if TEST_BUS:
+        return
+    try:
+        ours = AUTOSTART.is_file() and AUTOSTART_MARK in AUTOSTART.read_text(encoding="utf-8")
+        if on and not AUTOSTART.exists():
+            exe = shutil.which("alienfx-leds") or "/usr/local/bin/alienfx-leds"
+            AUTOSTART.parent.mkdir(parents=True, exist_ok=True)
+            AUTOSTART.write_text(
+                "[Desktop Entry]\nType=Application\n"
+                f"Name={APP_NAME}\nComment=Starts the sound effects of the Fn + F12 key (in the tray)\n"
+                f"Exec={shlex.quote(exe)} --background\nIcon={APP_ID}\nTerminal=false\n{AUTOSTART_MARK}\n",
+                encoding="utf-8",
+            )
+        elif not on and ours:
+            AUTOSTART.unlink()
+    except OSError:
+        pass
 
 
 def key_ids(layout):
@@ -297,9 +351,9 @@ def is_absent_error(err, remote=None):
 # D-Bus client (async only)
 # ---------------------------------------------------------------------------
 class Client:
-    def __init__(self, on_state, on_owner, on_layout):
+    def __init__(self, on_state, on_owner, on_layout, on_hotkey=None):
         self.bus_type = Gio.BusType.SESSION if os.environ.get("ALIENFIX_BUS") == "session" else Gio.BusType.SYSTEM
-        self.on_state, self.on_owner, self.on_layout = on_state, on_owner, on_layout
+        self.on_state, self.on_owner, self.on_layout, self.on_hotkey = on_state, on_owner, on_layout, on_hotkey
         self.proxy = None
         self.connecting = False
 
@@ -362,6 +416,8 @@ class Client:
                 pass
         elif signal == "LayoutChanged":
             self.on_layout()
+        elif signal == "HotkeyPressed" and self.on_hotkey:
+            self.on_hotkey(params.unpack()[0])
 
 
 # ---------------------------------------------------------------------------
@@ -647,9 +703,7 @@ class KeyboardPage(Gtk.Box):
             return
         live = bool(state.get("live")) and state.get("enabled", True)
         self._watch_live(live)
-        self._preview(
-            None if live else kb.get("effect") if kb.get("mode") == "effect" and state.get("enabled", True) else None
-        )
+        self._preview(None if live else kb.get("effect") if kb.get("mode") == "effect" else None)  # also when off
         if live:
             self.info.set_label(
                 "Live: a client draws on the keyboard (the spectrum analyzer, the ripple, the key-map wizard); "
@@ -669,7 +723,7 @@ class KeyboardPage(Gtk.Box):
                 "applying a color switches back to static mode."
             )
         if not state.get("enabled", True):
-            text += " Lighting is off."
+            text += " Lighting is off: this is what comes back when it is on."
         self.info.set_label(text)
 
     # --- live mode (spectrum analyzer, ripple, wizard): the service's colors ---
@@ -1148,6 +1202,236 @@ class RipplePage(Adw.PreferencesPage):
         self.bg.set_rgba(rgba_from_rgb(rp.get("background", (0, 0, 25))))
         self._show_under()
         self.syncing = False
+
+
+def state_dict(values):
+    """(name, tempo, c1, c2, source, style) -> the service's hotkey state dict."""
+    return dict(zip(("name", "tempo", "c1", "c2", "source", "style"), values, strict=True))
+
+
+class HotkeyState:
+    """One state of the Fn + F12 loop: an expandable row with its settings."""
+
+    NEW = ("static", 7, (255, 255, 255), (0, 0, 0), "speakers", "pulse")
+
+    def __init__(self, page):
+        self.page = page
+        self.row = Adw.ExpanderRow(use_markup=False)
+        self.now = Gtk.Label(label="● Now", css_classes=["accent", "heading"], valign=Gtk.Align.CENTER, visible=False)
+        self.remove = Gtk.Button(
+            icon_name="user-trash-symbolic",
+            tooltip_text="Remove this state",
+            valign=Gtk.Align.CENTER,
+            css_classes=["flat"],
+        )
+        self.remove.connect("clicked", lambda *_: page.remove_state(self))
+        self.row.add_suffix(self.remove)  # suffixes are laid out last first: the bin stays at the end
+        self.row.add_suffix(self.now)
+        self.combo = full_names(
+            Adw.ComboRow(
+                title="Lighting",
+                model=Gtk.StringList.new([page.labels[e] for e in page.entries]),
+                use_subtitle=True,
+            )
+        )
+        self.combo.connect("notify::selected", page.changed)
+        self.tempo = Adw.SpinRow.new_with_range(1, 30, 1)
+        self.tempo.set_title("Tempo")
+        self.tempo.set_subtitle("1 to 30: higher is slower")
+        self.tempo.connect("notify::value", page.changed)
+        self.source = full_names(
+            Adw.ComboRow(
+                title="Sound source",
+                model=Gtk.StringList.new([label for _s, label in SPECTRUM_SOURCES]),
+                use_subtitle=True,
+            )
+        )
+        self.source.connect("notify::selected", page.changed)
+        self.style = full_names(
+            Adw.ComboRow(
+                title="Style", model=Gtk.StringList.new([label for _s, label in LIGHTSHOW_STYLES]), use_subtitle=True
+            )
+        )
+        self.style.connect("notify::selected", page.changed)
+        self.row1, self.c1 = color_row("Color 1", (255, 255, 255), page.changed)
+        self.row2, self.c2 = color_row("Color 2", (0, 0, 0), page.changed)
+        for w in (self.combo, self.tempo, self.source, self.style, self.row1, self.row2):
+            self.row.add_row(w)
+
+    def name(self):
+        i = self.combo.get_selected()
+        return self.page.entries[i] if 0 <= i < len(self.page.entries) else "off"
+
+    def set(self, st):
+        """st: the service's state dict."""
+        if st["name"] in self.page.entries:
+            self.combo.set_selected(self.page.entries.index(st["name"]))
+        self.tempo.set_value(st.get("tempo", 7))
+        self.c1.set_rgba(rgba_from_rgb(st.get("c1", (255, 255, 255))))
+        self.c2.set_rgba(rgba_from_rgb(st.get("c2", (0, 0, 0))))
+        sources, styles = [s for s, _l in SPECTRUM_SOURCES], [s for s, _l in LIGHTSHOW_STYLES]
+        self.source.set_selected(sources.index(st["source"]) if st.get("source") in sources else 0)
+        self.style.set_selected(styles.index(st["style"]) if st.get("style") in styles else 0)
+
+    def get(self):
+        return (
+            self.name(),
+            int(self.tempo.get_value()),
+            rgb_from_rgba(self.c1.get_rgba()),
+            rgb_from_rgba(self.c2.get_rgba()),
+            SPECTRUM_SOURCES[self.source.get_selected()][0],
+            LIGHTSHOW_STYLES[self.style.get_selected()][0],
+        )
+
+    def show(self, number, now, removable):
+        eid = self.name()
+        n = 0 if eid in HOTKEY_KEEP else EFFECT_COLORS[eid]
+        self.row1.set_visible(n >= 1)
+        self.row2.set_visible(n >= 2)
+        self.row1.set_title({"starlight": "Star color", "matrix": "Rain color"}.get(eid, "Color 1"))
+        self.row2.set_title("Background" if eid in ("starlight", "matrix") else "Color 2")
+        self.tempo.set_visible(eid not in (*HOTKEY_KEEP, "static", "gradient", *SOUND_EFFECTS))
+        self.source.set_visible(eid in SOUND_EFFECTS)
+        self.style.set_visible(eid == "lightshow")
+        self.row.set_title(f"{number}. {self.page.labels[eid]}")
+        hexes = [f"#{r:02x}{g:02x}{b:02x}" for r, g, b in (self.get()[2], self.get()[3])][:n]
+        details = []
+        if eid == "on":
+            details.append("the colors or effect set on the Keyboard and Effects pages")
+        if eid == "last" and self.page.last_effect:
+            details.append(f"now: {EFFECT_LABEL.get(self.page.last_effect, self.page.last_effect)}")
+        if eid == "lightshow":
+            details.append(LIGHTSHOW_STYLES[self.style.get_selected()][1].split(":")[0])
+        if eid in SOUND_EFFECTS:
+            details.append(SPECTRUM_SOURCES[self.source.get_selected()][1].lower())
+        details += hexes
+        if self.tempo.get_visible():
+            details.append(f"tempo {int(self.tempo.get_value())}")
+        self.row.set_subtitle(", ".join(details))
+        self.now.set_visible(now)
+        self.remove.set_visible(removable)
+
+
+class HotkeyPage(Adw.PreferencesPage):
+    """The loop of states the laptop's lighting key (Fn + F12 on the m17 R4)
+    steps through. The service sets each state; a sound effect is started by
+    the app (MainWindow.on_hotkey)."""
+
+    MIN, MAX = 2, 8
+
+    def __init__(self, win, layout):
+        super().__init__()
+        self.win = win
+        self.syncing = False
+        self.debounce = Debounce(300, self._send)
+        per_key = layout.get("model", {}).get("keyboard", "per-key") == "per-key"
+        here = set(SOUND_EFFECTS) if per_key and spectrum_available() else set()
+        available = set(layout.get("effects", [])) | here
+        self.entries = [*HOTKEY_KEEP] + [e for e, _l, _n in EFFECTS if e in available]
+        self.labels = {"off": "Lights off", "on": "Lights on, as set", "last": "Last effect", **EFFECT_LABEL}
+        self.last_effect = None  # the keyboard's last effect, named under "Last effect"
+        self.states = []
+        self.current = 0
+
+        self.group = Adw.PreferencesGroup(title="Fn + F12 key")
+        self.add_btn = Gtk.Button(
+            child=Adw.ButtonContent(icon_name="list-add-symbolic", label="Add state"),
+            valign=Gtk.Align.CENTER,
+            css_classes=["flat"],
+            tooltip_text=f"Up to {self.MAX} states",
+        )
+        self.add_btn.connect("clicked", self._add)
+        self.group.set_header_suffix(self.add_btn)
+        self.add(self.group)
+        info = Adw.PreferencesGroup()
+        how = plain_row(
+            "How it works",
+            "Each press of Fn + F12 goes to the next state; after the last one it starts again at the first. "
+            "● Now marks the state the key went to last.\n"
+            "Lights on, as set: the colors or effect from the Keyboard and Effects pages, unchanged. "
+            "Last effect: the effect that ran last. A static color or an effect here replaces the "
+            "keyboard's own, as on the Effects page.\n"
+            "Lights, colors and keyboard effects work even when this app is not running. "
+            "Sound effects are started by this app: while one is in the loop, the app starts with your session "
+            "and waits in the tray.",
+        )
+        how.set_subtitle_lines(0)
+        info.add(how)
+        self.add(info)
+        self._build([state_dict(st) for st in self._defaults()])
+
+    @staticmethod
+    def _defaults():
+        return [(name, 7, (255, 255, 255), (0, 0, 0), "speakers", "pulse") for name in ("off", "on")]
+
+    def _build(self, states):
+        for st in self.states:
+            self.group.remove(st.row)
+        self.states = []
+        self.syncing = True
+        for data in states:
+            st = HotkeyState(self)
+            st.set(data)
+            self.group.add(st.row)
+            self.states.append(st)
+        self.syncing = False
+        self._show()
+
+    def _show(self):
+        many = len(self.states) > self.MIN
+        for i, st in enumerate(self.states):
+            st.show(i + 1, i == self.current, many)
+        self.add_btn.set_sensitive(len(self.states) < self.MAX)
+
+    def changed(self, *_):
+        self._show()
+        if not self.syncing:
+            self.debounce.trigger()
+
+    def _add(self, *_):
+        if len(self.states) >= self.MAX:
+            return
+        st = HotkeyState(self)
+        self.syncing = True
+        st.set(state_dict(HotkeyState.NEW))
+        self.syncing = False
+        self.group.add(st.row)
+        self.states.append(st)
+        st.row.set_expanded(True)
+        self.changed()
+
+    def remove_state(self, st):
+        if len(self.states) <= self.MIN:
+            return
+        i = self.states.index(st)
+        self.group.remove(st.row)
+        self.states.pop(i)
+        if self.current >= len(self.states):
+            self.current = 0
+        self.changed()
+
+    def _send(self):
+        self.win.call("SetHotkey", GLib.Variant("(a(sy(yyy)(yyy)ss))", ([st.get() for st in self.states],)))
+
+    def update(self, state):
+        hk = state.get("hotkey")
+        if not hk or not hk.get("states") or self.debounce.pending:
+            return
+        self.last_effect = state.get("keyboard", {}).get("effect", {}).get("name")
+        self.current = hk.get("current", 0)
+        if len(hk["states"]) != len(self.states):
+            self._build(hk["states"])
+        else:
+            self.syncing = True
+            for st, data in zip(self.states, hk["states"], strict=True):
+                st.set(data)
+            self.syncing = False
+            self._show()
+        self.group.set_description(
+            None
+            if hk.get("available", True)
+            else "This laptop's lighting key is not mapped yet: see data/system/61-alienfix-keyboard.hwdb."
+        )
 
 
 SUPPORT_TEXT = {
@@ -1875,7 +2159,7 @@ class MainWindow(Adw.ApplicationWindow):
     def __init__(self, app, start_page):
         super().__init__(application=app, title=APP_NAME, default_width=1180, default_height=800)
         self.start_page = start_page
-        self.client = Client(self.on_state, self.on_owner, self.on_layout)
+        self.client = Client(self.on_state, self.on_owner, self.on_layout, self.on_hotkey)
         self.evdev_names = load_evdev_names()
         self.layout = None
         self.chassis_templates = {}
@@ -2038,6 +2322,8 @@ class MainWindow(Adw.ApplicationWindow):
             specs.append(("chassis", "Chassis", "computer-symbolic", ChassisPage(self, chassis_zones)))
         if kb_type == "per-key" and board.all_ids():
             specs.append(("ripple", "Ripple", "weather-showers-symbolic", RipplePage(self)))
+        if kb_type != "none":
+            specs.append(("hotkey", "Fn + F12", "keyboard-brightness-symbolic", HotkeyPage(self, layout)))
         specs.append(("profile", "Machine", "computer-chip-symbolic", ProfilePage(self, layout)))
         for name, title, icon, page in specs:
             self.stack.add_titled_with_icon(page, name, title, icon)
@@ -2076,6 +2362,7 @@ class MainWindow(Adw.ApplicationWindow):
 
     def apply_state(self, state):
         self.last_state = state
+        set_autostart(any(st["name"] in SOUND_EFFECTS for st in state.get("hotkey", {}).get("states", [])))
         self.syncing = True
         self.enabled.set_active(bool(state.get("enabled", True)))
         if self.get_application().tray:
@@ -2090,14 +2377,27 @@ class MainWindow(Adw.ApplicationWindow):
         if not self.syncing:
             self.call("SetEnabled", GLib.Variant("(b)", (switch.get_active(),)))
 
+    # --- Fn + F12 -------------------------------------------------------------------
+    def on_hotkey(self, index):
+        """The service set the loop's next state; a sound effect is ours to start."""
+        states = (self.last_state or {}).get("hotkey", {}).get("states", [])
+        st = states[index] if 0 <= index < len(states) else None
+        if st and st["name"] in SOUND_EFFECTS:
+            args = sound_args(st["name"], st["source"], st["style"])
+            if running_sound() != args:
+                run_sound(args)
+        elif running_sound():
+            run_sound(None)  # the service already ended its live mode
+
 
 class App(Adw.Application):
-    def __init__(self, start_page):
+    def __init__(self, start_page, background=False):
         flags = Gio.ApplicationFlags.DEFAULT_FLAGS
         if os.environ.get("ALIENFIX_BUS") == "session":
             flags |= Gio.ApplicationFlags.NON_UNIQUE
         super().__init__(application_id=APP_ID, flags=flags)
         self.start_page = start_page
+        self.background = background  # first start in the tray, no window shown
         self.tray = None
 
     def do_startup(self):
@@ -2108,7 +2408,11 @@ class App(Adw.Application):
             self.tray = None
 
     def do_activate(self):
-        win = self.get_active_window() or MainWindow(self, self.start_page)
+        win = self.get_active_window() or next(iter(self.get_windows()), None) or MainWindow(self, self.start_page)
+        if self.background and self.tray:
+            self.background = False  # started with the session: stay in the tray
+            return
+        self.background = False
         win.present()
 
 
@@ -2117,10 +2421,11 @@ def main(argv):
     parser.add_argument(
         "--page", choices=PAGES, default=os.environ.get("ALIENFIX_START_PAGE", "keyboard"), help="page shown at start"
     )
+    parser.add_argument("--background", action="store_true", help="start in the tray, without a window")
     args, rest = parser.parse_known_args(argv[1:])
     GLib.set_prgname(APP_ID)
     GLib.set_application_name(APP_NAME)
-    return App(args.page).run([argv[0], *rest])
+    return App(args.page, args.background).run([argv[0], *rest])
 
 
 if __name__ == "__main__":

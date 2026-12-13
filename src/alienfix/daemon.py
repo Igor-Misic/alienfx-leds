@@ -397,16 +397,38 @@ class Daemon:
         self.anim_wake.set()
 
     def _on_light_key(self, code):
-        """KeyWatcher thread: the lighting hotkey turns the lighting off or on."""
+        """KeyWatcher thread: the lighting hotkey, handled in the main loop."""
         if code == keycodes.KEY_KBDILLUMTOGGLE:
-            GLib.idle_add(self._toggle_enabled)
+            GLib.idle_add(self._on_hotkey)
 
-    def _toggle_enabled(self):
+    def _on_hotkey(self):
+        """The next state of the hotkey's loop. Off and keyboard effects are set
+        here; a sound effect runs in the user's session, so the app starts it on
+        HotkeyPressed. Any other state ends live mode: a sound effect still
+        drawing stops at its next frame."""
         with self.lock:
-            self.state.data["enabled"] = not self.state.data["enabled"]
-            log.info("lighting key: lighting %s", "on" if self.state.data["enabled"] else "off")
+            hk = self.state.data["hotkey"]
+            i = hk["current"] = (hk["current"] + 1) % len(hk["states"])
+            s = dict(hk["states"][i])
+        log.info("lighting key: state %d, %s", i + 1, s["name"])
+        sound = s["name"] in validate.SOUND_EFFECTS
+        if not sound and self.live_owner is not None:
+            self._end_live()
+        with self.lock:
+            self.state.data["enabled"] = s["name"] != validate.HOTKEY_OFF
+            last = self.state.data["keyboard"]["effect"]
+            if s["name"] == validate.HOTKEY_LAST and last["name"] in self._keyboard_effects():
+                self._kb_effect(validate.effect(last["name"], last["tempo"], last["c1"], last["c2"]))
+            elif s["name"] == "static":
+                self._kb_color(validate.color(*s["c1"]))
+            elif s["name"] not in validate.HOTKEY_KEEP and not sound:
+                self._kb_effect(validate.effect(s["name"], s["tempo"], s["c1"], s["c2"]))
         self._changed(keyboard=True, zones=True, power=True)
+        self.conn.emit_signal(None, PATH, IFACE, "HotkeyPressed", GLib.Variant("(u)", (i,)))
         return GLib.SOURCE_REMOVE
+
+    def _light_key_present(self):
+        return bool(keycodes.light_key_devices())
 
     def _sync_keys(self):
         """Read key presses only while a ripple can be drawn."""
@@ -525,7 +547,9 @@ class Daemon:
 
     def _public_state(self):
         """Caller holds the lock."""
-        return self.state.public(self.live_owner is not None, self.hw.presence(), self.kb_type == "per-key")
+        return self.state.public(
+            self.live_owner is not None, self.hw.presence(), self.kb_type == "per-key", self._light_key_present()
+        )
 
     # ---- methods ---------------------------------------------------------
 
@@ -608,16 +632,34 @@ class Daemon:
             self._sync_state()
         self._layout_changed()
 
+    def _kb_color(self, c):
+        """Whole keyboard one color. Caller holds the lock."""
+        kb = self.state.data["keyboard"]
+        kb.update(mode="static", base=list(c), keys={})
+        for z in self._keyboard_zones():
+            self.state.data["zones"][z] = list(c)
+            self.state.data["zone_effects"][z]["name"] = "static"
+
+    def _kb_effect(self, eff):
+        """A validated keyboard effect. Caller holds the lock."""
+        kb = self.state.data["keyboard"]
+        kb["mode"] = "static" if eff["name"] == "static" else "effect"
+        if eff["name"] != "static":
+            kb["effect"] = {**eff, "c1": list(eff["c1"]), "c2": list(eff["c2"])}
+        for z in self._keyboard_zones():  # zone keyboard: the controller animates
+            self.state.data["zones"][z] = list(eff["c1"])
+            self.state.data["zone_effects"][z] = {
+                "name": eff["name"],
+                "tempo": eff["tempo"],
+                "c2": list(eff["c2"]),
+            }
+
     def m_SetKeyboardColor(self, _s, r, g, b):
         c = validate.color(r, g, b)
         if self.kb_type == "none":
             raise validate.Invalid("this model has no keyboard lighting")
         with self.lock:
-            kb = self.state.data["keyboard"]
-            kb.update(mode="static", base=list(c), keys={})
-            for z in self._keyboard_zones():
-                self.state.data["zones"][z] = list(c)
-                self.state.data["zone_effects"][z]["name"] = "static"
+            self._kb_color(c)
         self._changed(keyboard=True, zones=self.kb_type == "zones")
 
     def m_SetKeys(self, _s, entries):
@@ -635,17 +677,7 @@ class Daemon:
         if eff["name"] not in self._keyboard_effects():
             raise validate.Invalid("effect: not available on this model's keyboard")
         with self.lock:
-            kb = self.state.data["keyboard"]
-            kb["mode"] = "static" if eff["name"] == "static" else "effect"
-            if eff["name"] != "static":
-                kb["effect"] = {**eff, "c1": list(eff["c1"]), "c2": list(eff["c2"])}
-            for z in self._keyboard_zones():  # zone keyboard: the controller animates
-                self.state.data["zones"][z] = list(eff["c1"])
-                self.state.data["zone_effects"][z] = {
-                    "name": eff["name"],
-                    "tempo": eff["tempo"],
-                    "c2": list(eff["c2"]),
-                }
+            self._kb_effect(eff)
         self._changed(keyboard=True, zones=self.kb_type == "zones")
 
     def m_SetBrightness(self, _s, pct):
@@ -685,6 +717,14 @@ class Daemon:
         with self.lock:
             self.state.data["ripple"] = rp
         self._changed(keyboard=True)
+
+    def m_SetHotkey(self, _s, states):
+        sound = validate.SOUND_EFFECTS if self.kb_type == "per-key" else ()
+        states = validate.hotkey(states, (*self._keyboard_effects(), *sound))
+        with self.lock:
+            hk = self.state.data["hotkey"]
+            hk["states"], hk["current"] = states, min(hk["current"], len(states) - 1)
+        self._changed()
 
     def m_BeginLive(self, sender):
         self._need_per_key()

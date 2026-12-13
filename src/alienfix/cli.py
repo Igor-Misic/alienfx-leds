@@ -10,6 +10,9 @@ alienfix zone lid pulse [--tempo 6] [#c1] [#c2]   any effect: rainbow, breathing
 alienfix models                       the model catalog (* = active)
 alienfix model dell-g15-5520 | auto   use that model's lighting map
 alienfix on | off
+alienfix hotkey                       the Fn + F12 loop, and its current state
+alienfix hotkey off on last 'static #800000' 'matrix --tempo 5 #00ff00 #000000' 'lightshow --style mirror'
+                                      Fn + F12 steps through these states, one per press
 alienfix spectrum [--speakers | --source NAME]   spectrum analyzer ("equalizer"; alias: eq), Ctrl+C stops
 alienfix lightshow [--speakers | --source NAME] [--style pulse|burst|sparkle|wave|mirror]   light show to the sound
 """
@@ -18,6 +21,7 @@ import functools
 import itertools
 import json
 import os
+import shlex
 import sys
 
 from gi.repository import Gio, GLib
@@ -89,6 +93,19 @@ def sound_options(rest):
     return ("speakers" if "--speakers" in rest else opt.get("--source")), opt.get("--style")
 
 
+def hotkey_state(words):
+    """One hotkey state: `off`, `on`, `last`, `static #c1`, or
+    `EFFECT [--tempo N] [#c1] [#c2] [--speakers|--mic] [--style S]`."""
+    words, style = list(words), "pulse"
+    source = "mic" if "--mic" in words else "speakers"
+    words = [w for w in words if w not in ("--mic", "--speakers")]
+    if "--style" in words:
+        i = words.index("--style")
+        style, words = words[i + 1], words[:i] + words[i + 2 :]
+    tempo, c1, c2 = tempo_colors(words[1:], 7, (255, 255, 255), (0, 0, 0))
+    return (words[0], tempo, c1, c2, source, style)
+
+
 def main(argv=None):
     if argv is None:
         argv = sys.argv[1:]
@@ -152,6 +169,10 @@ def main(argv=None):
 
             draw = lightshow.drawer(style or "pulse", layout())
         spectrum.run(call, layout(), source, draw=draw)
+    elif cmd == "hotkey" and not rest:
+        print(json.dumps(json.loads(call("GetState")[0])["hotkey"], indent=1))
+    elif cmd == "hotkey":
+        call("SetHotkey", "(a(sy(yyy)(yyy)ss))", [hotkey_state(shlex.split(s)) for s in rest])
     elif cmd in ("on", "off"):
         call("SetEnabled", "(b)", cmd == "on")
     else:

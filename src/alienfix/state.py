@@ -22,6 +22,10 @@ DEFAULT: dict[str, Any] = {
     "zone_effects": {},
     # typing ripple (per-key keyboards): off by default, it reads key presses
     "ripple": {"enabled": False, "color": [255, 110, 0], "speed": 10, "under": "effect", "background": [0, 0, 25]},
+    # the laptop's lighting key (Fn + F12 on the m17 R4): a loop of states, see
+    # validate.hotkey; "current" is the one the key went to last. Default
+    # (set in _merge_done): lights off, lights on as set
+    "hotkey": None,
 }
 ZONE_COLOR = [0, 90, 255]
 
@@ -41,6 +45,7 @@ class State:
             self._merge(saved)
         except (OSError, ValueError):
             pass
+        self._merge_done()
 
     def set_zones(self, zone_ids):
         """Follow the active model: keep known zones, add new ones, drop the rest
@@ -89,6 +94,18 @@ class State:
             d["ripple"] = validate.ripple(rp["enabled"], rp["color"], rp["speed"], rp["under"], rp["background"])
         except (KeyError, TypeError, validate.Invalid):
             pass
+        hk = saved.get("hotkey") or {}
+        try:
+            states = validate.hotkey([tuple(s[k] for k in validate.HOTKEY_FIELDS) for s in hk["states"]])
+            current = hk.get("current")
+            current = current if isinstance(current, int) and 0 <= current < len(states) else 0
+            d["hotkey"] = {"states": states, "current": current}
+        except (KeyError, TypeError, AttributeError, validate.Invalid):
+            pass
+
+    def _merge_done(self):
+        if self.data["hotkey"] is None:
+            self.data["hotkey"] = default_hotkey(self.data)
 
     def key_colors(self):
         kb = self.data["keyboard"]
@@ -99,12 +116,26 @@ class State:
         tmp.write_text(json.dumps(self.data, indent=1), encoding="utf-8")
         os.replace(tmp, self.path)
 
-    def public(self, live, presence, per_key=True):
+    def public(self, live, presence, per_key=True, light_key=False):
         d = copy.deepcopy(self.data)
+        d["hotkey"]["available"] = light_key  # the lighting key is mapped on this machine
         d["live"] = live
         d["devices"] = presence
         d["ripple"]["available"] = per_key  # the ripple needs a per-key keyboard
         return json.dumps(d)
+
+
+def default_hotkey(d):
+    """Lights off, lights on as set: the key changes neither colors nor effect.
+    The current state is the one showing."""
+
+    def state(name):
+        return validate.hotkey_state(name, 7, [255, 255, 255], [0, 0, 0], "speakers", "pulse")
+
+    return {
+        "states": [state(validate.HOTKEY_OFF), state(validate.HOTKEY_ON)],
+        "current": 1 if d["enabled"] else 0,
+    }
 
 
 def _tempo(v):

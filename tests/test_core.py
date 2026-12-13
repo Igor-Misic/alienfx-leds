@@ -370,6 +370,84 @@ class Ripple(unittest.TestCase):
             self.assertEqual(K.light_key_devices(None, root), ["/dev/input/event3", "/dev/input/event9"])
 
 
+class Hotkey(unittest.TestCase):
+    OFF = ("off", 7, (255, 255, 255), (0, 0, 0), "speakers", "pulse")
+    RED = ("static", 7, (128, 0, 0), (0, 0, 0), "speakers", "pulse")
+
+    def test_validation(self):
+        show = ("lightshow", 9, (1, 2, 3), (4, 5, 6), "mic", "mirror")
+        on, last = ("on", *self.OFF[1:]), ("last", *self.OFF[1:])
+        states = validate.hotkey([self.OFF, self.RED, show, on, last])
+        self.assertEqual([s["name"] for s in states], ["off", "static", "lightshow", "on", "last"])
+        self.assertEqual((states[2]["source"], states[2]["style"], states[2]["c1"]), ("mic", "mirror", [1, 2, 3]))
+        for bad in (
+            [self.OFF],  # at least two
+            [self.OFF] * 9,  # at most eight
+            [self.OFF, ("plasma", 7, (0, 0, 0), (0, 0, 0), "speakers", "pulse")],
+            [self.OFF, ("wave", 0, (0, 0, 0), (0, 0, 0), "speakers", "pulse")],
+            [self.OFF, ("wave", 7, (0, 0, 0), (0, 0, 0), "radio", "pulse")],
+            [self.OFF, ("lightshow", 7, (0, 0, 0), (0, 0, 0), "mic", "disco")],
+            [self.OFF, ("static", 7, (0, 0, 0))],
+            "off static",
+        ):
+            with self.assertRaises(validate.Invalid):
+                validate.hotkey(bad)
+        with self.assertRaises(validate.Invalid):  # not on this keyboard (zone keyboard: no sound effects)
+            validate.hotkey([self.OFF, ("analyzer", 7, (0, 0, 0), (0, 0, 0), "mic", "pulse")], allowed=("static",))
+        validate.hotkey([self.OFF, ("last", *self.OFF[1:])], allowed=("static",))  # on, last: any keyboard
+
+    def test_default_is_off_and_on_as_set(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d, "state.json")
+            p.write_text(json.dumps({"keyboard": {"base": [128, 0, 0]}}), encoding="utf-8")
+            hk = State(p, IDS, ZONE_IDS).data["hotkey"]
+            self.assertEqual([s["name"] for s in hk["states"]], ["off", "on"])  # colors and effect untouched
+            self.assertEqual(hk["current"], 1)  # lighting on: that state is showing
+            p.write_text(json.dumps({"enabled": False}), encoding="utf-8")
+            self.assertEqual(State(p, IDS, ZONE_IDS).data["hotkey"]["current"], 0)
+
+    def test_saved(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d, "state.json")
+            s = State(p, IDS, ZONE_IDS)
+            s.data["hotkey"] = {"states": validate.hotkey([self.OFF, self.RED, self.RED]), "current": 2}
+            s.save()
+            hk = State(p, IDS, ZONE_IDS).data["hotkey"]
+            self.assertEqual((len(hk["states"]), hk["current"]), (3, 2))
+            for junk in ({"states": [{"name": "rm -rf"}]}, {"action": "lights"}, {"states": "x", "current": 1}):
+                p.write_text(json.dumps({"hotkey": junk}), encoding="utf-8")
+                self.assertEqual([x["name"] for x in State(p, IDS, ZONE_IDS).data["hotkey"]["states"]], ["off", "on"])
+            p.write_text(
+                json.dumps(
+                    {"hotkey": {"states": [dict(zip(validate.HOTKEY_FIELDS, self.OFF, strict=True))] * 2, "current": 7}}
+                ),
+                encoding="utf-8",
+            )
+            self.assertEqual(State(p, IDS, ZONE_IDS).data["hotkey"]["current"], 0)  # out of range
+            self.assertFalse(json.loads(State(p, IDS, ZONE_IDS).public(False, {}))["hotkey"]["available"])
+
+    def test_light_show_styles_match(self):
+        if importlib.util.find_spec("numpy") is None:
+            self.skipTest("numpy not installed")
+        from alienfix import lightshow
+
+        self.assertEqual(set(validate.LIGHTSHOW_STYLES), set(lightshow.STYLES))
+
+    def test_command_line(self):
+        from alienfix import cli
+
+        self.assertEqual(cli.hotkey_state(["off"])[0], "off")
+        self.assertEqual(cli.hotkey_state(["static", "#800000"])[2], (128, 0, 0))
+        self.assertEqual(
+            cli.hotkey_state(["lightshow", "--mic", "--style", "mirror"]),
+            ("lightshow", 7, (255, 255, 255), (0, 0, 0), "mic", "mirror"),
+        )
+        self.assertEqual(
+            cli.hotkey_state(["matrix", "--tempo", "4", "#00ff00", "#000000"]),
+            ("matrix", 4, (0, 255, 0), (0, 0, 0), "speakers", "pulse"),
+        )
+
+
 class ZoneEffects(unittest.TestCase):
     def test_zone_effect_validation(self):
         for bad in (("plasma", 5), ("pulse", 0), ("pulse;x", 5), ("", 5)):

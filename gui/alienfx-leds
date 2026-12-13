@@ -133,6 +133,7 @@ def running_sound():
     return argv.group(1).split()[1:] if "ActiveState=active" in out and argv else None
 
 
+ICONS = Path("/usr/local/share/alienfix/icons")  # installed page icons (data/icons/symbolic)
 AUTOSTART = Path(GLib.get_user_config_dir(), "autostart", f"{APP_ID}.desktop")
 AUTOSTART_MARK = "X-AlienFix-Hotkey=true"
 
@@ -2184,7 +2185,7 @@ class MainWindow(Adw.ApplicationWindow):
         general.append(self.enabled)
         header.pack_start(general)
         bright = Gtk.Box(spacing=6)
-        bright.append(Gtk.Image(icon_name="display-brightness-symbolic", tooltip_text="Brightness"))
+        bright.append(Gtk.Image(icon_name="alienfix-brightness-symbolic", tooltip_text="Brightness"))
         self.brightness = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 1)
         self.brightness.set_size_request(170, -1)
         self.brightness.set_draw_value(True)
@@ -2319,12 +2320,12 @@ class MainWindow(Adw.ApplicationWindow):
             )
         specs.append(("effects", "Effects", "starred-symbolic", EffectsPage(self, layout)))
         if chassis_zones:
-            specs.append(("chassis", "Chassis", "computer-symbolic", ChassisPage(self, chassis_zones)))
+            specs.append(("chassis", "Chassis", "alienfix-chassis-symbolic", ChassisPage(self, chassis_zones)))
         if kb_type == "per-key" and board.all_ids():
-            specs.append(("ripple", "Ripple", "weather-showers-symbolic", RipplePage(self)))
+            specs.append(("ripple", "Ripple", "alienfix-ripple-symbolic", RipplePage(self)))
         if kb_type != "none":
-            specs.append(("hotkey", "Fn + F12", "keyboard-brightness-symbolic", HotkeyPage(self, layout)))
-        specs.append(("profile", "Machine", "computer-chip-symbolic", ProfilePage(self, layout)))
+            specs.append(("hotkey", "Fn + F12", "alienfix-hotkey-symbolic", HotkeyPage(self, layout)))
+        specs.append(("profile", "Machine", "alienfix-machine-symbolic", ProfilePage(self, layout)))
         for name, title, icon, page in specs:
             self.stack.add_titled_with_icon(page, name, title, icon)
             self.pages.append(page)
@@ -2402,6 +2403,10 @@ class App(Adw.Application):
 
     def do_startup(self):
         Adw.Application.do_startup(self)
+        theme = Gtk.IconTheme.get_for_display(Gdk.Display.get_default())
+        for d in (Path(__file__).resolve().parent.parent / "data/icons/symbolic", ICONS):
+            if d.is_dir():  # our page icons, which icon themes do not have
+                theme.add_search_path(str(d))
         try:  # a hidden window keeps the app running; Quit in the tray ends it
             self.tray = Tray(self)
         except GLib.Error:

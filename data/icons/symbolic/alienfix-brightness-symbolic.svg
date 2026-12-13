@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <!-- a sun: brightness -->
+  <circle fill="#2e3436" cx="8" cy="8" r="3.25"/>
+  <rect fill="#2e3436" x="7.25" y="0.25" width="1.5" height="2.75" rx="0.75" transform="rotate(0 8 8)"/>
+  <rect fill="#2e3436" x="7.25" y="0.25" width="1.5" height="2.75" rx="0.75" transform="rotate(45 8 8)"/>
+  <rect fill="#2e3436" x="7.25" y="0.25" width="1.5" height="2.75" rx="0.75" transform="rotate(90 8 8)"/>
+  <rect fill="#2e3436" x="7.25" y="0.25" width="1.5" height="2.75" rx="0.75" transform="rotate(135 8 8)"/>
+  <rect fill="#2e3436" x="7.25" y="0.25" width="1.5" height="2.75" rx="0.75" transform="rotate(180 8 8)"/>
+  <rect fill="#2e3436" x="7.25" y="0.25" width="1.5" height="2.75" rx="0.75" transform="rotate(225 8 8)"/>
+  <rect fill="#2e3436" x="7.25" y="0.25" width="1.5" height="2.75" rx="0.75" transform="rotate(270 8 8)"/>
+  <rect fill="#2e3436" x="7.25" y="0.25" width="1.5" height="2.75" rx="0.75" transform="rotate(315 8 8)"/>
+</svg>

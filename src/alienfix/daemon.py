@@ -784,6 +784,7 @@ class Daemon:
                 self.conn, sender, Gio.BusNameWatcherFlags.NONE, None, lambda *_: self._end_live()
             )
         self.kb_worker.request(frame={}, enter=True)
+        self._emit_state()  # "live" is part of the state: the app draws the live frames
 
     def m_LiveFrame(self, sender, entries):
         if self.live_owner != sender:
@@ -815,6 +816,13 @@ class Daemon:
             Gio.bus_unwatch_name(self.live_watch)
             self.live_watch = 0
         self.kb_worker.request(full=True)
+        self._emit_state()
+
+    def _emit_state(self):
+        """StateChanged for a change that is not saved (live mode on or off)."""
+        with self.lock:
+            js = self._public_state()
+        self.conn.emit_signal(None, PATH, IFACE, "StateChanged", GLib.Variant("(s)", (js,)))
 
 
 def main():

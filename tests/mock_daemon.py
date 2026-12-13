@@ -16,6 +16,8 @@ Environment:
   MOCK_KEYS=<path>  read key presses for the ripple from this file (a FIFO
                     fed with struct input_event records) instead of the
                     built-in keyboard, which a user cannot open anyway.
+  MOCK_LIGHT_KEY=<path>  the same for the lighting hotkey (KEY_KBDILLUMTOGGLE,
+                    code 228); the mock always reports the key as present.
 """
 
 import logging
@@ -36,6 +38,7 @@ MODEL = os.environ.get("MOCK_MODEL", "alienware-m15-r7")
 FAST = os.environ.get("MOCK_FAST") == "1"
 DENY = os.environ.get("MOCK_DENY") == "1"
 KEYS = os.environ.get("MOCK_KEYS")
+LIGHT_KEY = os.environ.get("MOCK_LIGHT_KEY")
 log = logging.getLogger("mock-hw")
 
 
@@ -87,9 +90,11 @@ class FakeHardware:
     def zone_effects(self, items):
         self._cmd(f"elc actions: {[(i, e['name']) for i, e in items]}", len(protocol.elc_zone_effects(items)))
 
-    def power(self, rgb, effect=None, index=2, battery=None, sleep=None, slowdown=None):
+    def power(self, rgb, effect=None, index=2, battery=None, sleep=None, slowdown=None, states=None):
         name = effect and effect["name"]
-        self._cmd(f"elc power button index {index}: {rgb} {name}, battery {battery}, sleep {sleep}", 32)
+        n = len(states) if states else 6
+        which = f"states {[hex(s) for s in states]}" if states else "all states"
+        self._cmd(f"elc power button index {index}, {which}: {rgb} {name}, battery {battery}, sleep {sleep}", 2 + 5 * n)
 
     def legacy_zones(self, pairs):
         self._cmd(f"legacy: {[(hex(m), c) for m, c in pairs]}", len(pairs) * 2 + 2)
@@ -102,7 +107,11 @@ class MockDaemon(daemon.Daemon):
     def __init__(self, bus_type):
         super().__init__(bus_type)
         self.keys.find = lambda _usb: [KEYS] if KEYS else []
+        self.light_key.find = lambda _usb: [LIGHT_KEY] if LIGHT_KEY else []
         self.key_log = 0
+
+    def _light_key_present(self):
+        return True
 
     def _on_key_press(self, code):
         super()._on_key_press(code)

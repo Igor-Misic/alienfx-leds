@@ -52,7 +52,7 @@ Per-key colors, effects, a typing ripple, and a toggle in GNOME Quick Settings, 
 | 🌈 **Effects** | 5 firmware effects (breathing, wave, pulse, two-color pulse, sweep) plus 6 rendered by the service (rainbow, spectrum, color morph, starlight, matrix rain, gradient). One effect can go to any mix of keyboard and chassis lights. |
 | 💡 **Chassis lights** | Power button, lid logo, rear lights: the same effects as the keyboard (rainbow, breathing, wave…), run by the chassis controller itself and in step with the keyboard. The power button keeps its color asleep and off. |
 | 💧 **Typing ripple** | A ring of color from every key you press, over the current effect or a plain color. Adjustable color and speed (2 to 40 keys per second). |
-| 🔆 **Lighting hotkey** | The laptop's lighting key (Fn + a function key) turns the lights off and on. Mapped for the m17 R4 so far; see [61-alienfix-keyboard.hwdb](data/system/61-alienfix-keyboard.hwdb) to add a model. |
+| 🔆 **Lighting hotkey** | The laptop's lighting key (Fn + F12 on the m17 R4) steps through a loop of states you set in the app's **Fn + F12** page: lights off, lights on as set, the last effect, a static color, any effect, sound effects included. Default: lights off, then lights on as set. Mapped for the m17 R4 so far; see [61-alienfix-keyboard.hwdb](data/system/61-alienfix-keyboard.hwdb) to add a model. |
 | 🎛️ **Quick Settings** | On/off, brightness, presets and the ripple, straight from the GNOME panel. |
 | 🖥️ **Command line** | `alienfix` does everything the app does, for scripts. |
 | 🧭 **Any model** | Unknown machine? A generic model is built from the controllers found, and the *“does it blink?”* wizard maps a per-key keyboard in 3 to 5 minutes. |
@@ -173,6 +173,7 @@ alienfix model dell-g15-5520 | auto
 alienfix brightness 60 | on | off
 alienfix spectrum [--speakers | --source NAME]   # spectrum analyzer ("equalizer"), Ctrl+C stops
 alienfix lightshow [--speakers | --source NAME] [--style pulse|burst|sparkle|wave|mirror]   # light show to the sound
+alienfix hotkey off 'static #800000' 'matrix #00ff00 #000000'   # Fn + F12: off, red, Matrix rain, off, ...
 ```
 
 Tempo goes from 1 to 30; higher is slower.

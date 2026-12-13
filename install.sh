@@ -22,6 +22,7 @@ for f in src/alienfix/*.py; do put 0644 "$f" "/usr/local/lib/alienfix/alienfix/$
 for f in data/chassis/*.json;  do put 0644 "$f" "/usr/local/share/alienfix/chassis/$(basename "$f")"; done
 for f in data/profiles/*.json; do put 0644 "$f" "/usr/local/share/alienfix/profiles/$(basename "$f")"; done
 for f in data/models/*.json;   do put 0644 "$f" "/usr/local/share/alienfix/models/$(basename "$f")"; done
+for f in data/icons/symbolic/*.svg; do put 0644 "$f" "/usr/local/share/alienfix/icons/$(basename "$f")"; done
 put 0644 data/io.github.zeecka.AlienFix1.xml   /usr/local/share/alienfix/io.github.zeecka.AlienFix1.xml
 put 0644 README.md                             /usr/local/share/doc/alienfix/README.md
 put 0755 bin/alienfixd                         /usr/local/bin/alienfixd

@@ -68,6 +68,8 @@
   "zone_effects": {"lid": {"name": "pulse", "tempo": 6, "c2": [0, 0, 0]}},
   "ripple": {"enabled": false, "color": [255, 110, 0], "speed": 10, "under": "effect",
              "background": [0, 0, 25], "available": true},
+  "hotkey": {"states": [{"name": "off", ...}, {"name": "on", ...}],
+             "current": 1, "available": true},
   "live": false,
   "devices": {"keyboard": true, "elc": true, "legacy": false, "wmi": false, "usb": ["0d62:dabc", "187c:0550"]}
 }
@@ -85,6 +87,7 @@
 | `SetZoneEffect(s zone, s name, y tempo, (yyy) c1, (yyy) c2)` | `name` must be in that zone's `effects`. AW-ELC zones take every keyboard effect: static, pulse and morph (c1 → c2) are the controller's own actions; the others are sent once as a loop of 6 colors the controller morphs through by itself. All zones run on one clock, shared with the keyboard's software effects (rainbow, spectrum, morph, breathing, starlight): at any instant every zone shows the color of the keyboard's right edge. A zone's `rainbow_phase` in the model shifts it around the hue wheel on the rainbow (the m15 R7 rear B runs opposite). Legacy and WMI zones take static only. |
 | `SetEnabled(b)` | All lights off, or back to the saved state. |
 | `SetRipple(b enabled, (yyy) color, y speed, s under, (yyy) background)` | Typing ripple, saved with the state. Per-key keyboards only (`ripple.available`). See below. |
+| `SetHotkey(a(sy(yyy)(yyy)ss) states)` | The lighting key's loop of states, saved with the state. See below. |
 | `SelectModel(s id)` | Use one of the shipped models (`ListChassis` → `models`); `""` goes back to automatic detection. Emits `LayoutChanged`. |
 | `ListChassis()` → JSON | Keyboard templates, the model catalog, the active model, the DMI product name and the detected controllers. |
 | `SaveProfile(s)` / `ResetProfile()` | Store or drop a per-key key map, see below. |
@@ -122,6 +125,27 @@ effect) or `"color"` (over `background`).
   then replaced by software look-alikes, close to them but not identical
   (only the wave period is measured).
 
+## Lighting hotkey
+
+The laptop's lighting key (`KEY_KBDILLUMTOGGLE`; Fn + F12 on the m17 R4,
+mapped by `61-alienfix-keyboard.hwdb`) steps through a loop of 2 to 8
+states; `hotkey.available` says whether a built-in device has that key.
+
+- A state is `{"name", "tempo", "c1", "c2", "source", "style"}`. `name` is
+  `"off"` (lighting off), `"on"` (lighting on, the keyboard as it is set),
+  `"last"` (the keyboard's last effect, `keyboard.effect`),
+  `"static"` (whole keyboard in `c1`), one of the
+  keyboard's `effects`, or a sound effect (`analyzer`, `lightshow`, per-key
+  keyboards). `source` is `speakers` or `mic`, `style` a light show style.
+- Each press goes to the next state, after the last one back to the first,
+  and stores its index as `hotkey.current`.
+- The daemon sets off, static and keyboard effects itself, so these work
+  without the app. It ends live mode for every state that is not a sound
+  effect, which stops a running sound effect at its next frame.
+- A sound effect runs in the user's session: the app starts it on
+  `HotkeyPressed`. The daemon only turns the lighting on.
+- Default: lights off, then lights on as set, so the key changes neither colors nor effect.
+
 ## Live mode
 
 `BeginLive()`, then repeated `LiveFrame(a(yyyy))`, then `EndLive()`.
@@ -140,3 +164,4 @@ effect) or `"color"` (over `background`).
 - `StateChanged(s state_json)`: after every persistent change, never for a
   live frame.
 - `LayoutChanged`: the model or the key map changed; read `GetLayout` again.
+- `HotkeyPressed(u state)`: the lighting key was pressed and the loop went to this state.

@@ -120,6 +120,20 @@
       <arg name="background" type="(yyy)" direction="in"/>
     </method>
 
+    <!-- The loop the laptop's lighting key (KEY_KBDILLUMTOGGLE; Fn + F12 on
+         the m17 R4) steps through, saved like the rest of the state: 2 to 8
+         states, each (name, tempo, c1, c2, source, style). name: "off"
+         (lighting off), "on" (lighting on, the keyboard as set), "last"
+         (the keyboard's last effect), "static" (color c1), one of GetLayout "effects", or
+         a sound effect (analyzer, lightshow; per-key keyboards), which the
+         app runs in the user's session. source: speakers or mic; style: a
+         light show style (pulse, burst, sparkle, wave, mirror). Each press
+         goes to the next state; the service sets it, ends live mode for
+         any state that is not a sound effect, and emits HotkeyPressed. -->
+    <method name="SetHotkey">
+      <arg name="states" type="a(sy(yyy)(yyy)ss)" direction="in"/>
+    </method>
+
     <!-- Live mode for client-side animations (the profile wizard's
          blinking). LiveFrame accepts any id 0..254.
          Frames are transient: never saved. Live mode ends on EndLive, or
@@ -139,6 +153,11 @@
     </method>
 
     <signal name="LayoutChanged"/>
+
+    <!-- The lighting key was pressed and the loop went to this state (0-based). -->
+    <signal name="HotkeyPressed">
+      <arg name="state" type="u"/>
+    </signal>
 
     <signal name="StateChanged">
       <arg name="state_json" type="s"/>

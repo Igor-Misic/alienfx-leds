@@ -34,6 +34,7 @@ TEMPO_MIN, TEMPO_MAX = 1, 30  # period: wave loops in ~0.6 s x tempo
 POWER_STATES = (0x5B, 0x5C, 0x5D, 0x5E, 0x5F, 0x60)
 BATTERY_STATES = (0x5E, 0x5F, 0x60)  # battery sleep, battery, battery critical (AlienFX-SDK order)
 SLEEP_STATES = (0x5B, 0x5E)  # AC sleep, battery sleep
+AWAKE_STATE = {True: 0x5C, False: 0x5F}  # what the button shows while awake, on AC (True) or battery
 POWER_INDEX = 2  # m15 R7, measured: only index 2 moves the button
 POWER_STATIC_TEMPO = 1  # higher flickers in the power states (docs/m17-r4.md)
 # Which ELC index lights what is per model (data/models/). On the m15 R7,
@@ -167,29 +168,36 @@ def _power_color_sets(rgb, effect, slowdown):
     return _color_sets(actions)
 
 
-def elc_power(rgb, effect=None, index=POWER_INDEX, battery=None, sleep=None, slowdown=POWER_SLOWDOWN):
-    """Program the power button for every power state (32 commands, ~2 s:
-    the controller takes 64 ms per command; 6 more for a 6-keyframe loop).
-    The sequence was measured on camera on the m15 R7; effects reuse it."""
+def elc_power_blocks(rgb, effect=None, index=POWER_INDEX, battery=None, sleep=None, slowdown=POWER_SLOWDOWN):
+    """{power state: its commands}: each state is replaced on its own (remove,
+    start, select, colors, finish + save), so a state can be sent alone."""
     ac_sets = _power_color_sets(rgb, effect, slowdown)
     # battery, sleep: (rgb, effect) for the battery / sleep states; None = as awake on AC
     battery_sets = _power_color_sets(*battery, slowdown) if battery else ac_sets
     sleep_sets = _power_color_sets(*sleep, slowdown) if sleep else None
-    out = [_control(0x03)]
+    blocks = {}
     for state in POWER_STATES:
         if sleep_sets and state in SLEEP_STATES:
             sets = sleep_sets
         else:
             sets = battery_sets if state in BATTERY_STATES else ac_sets
-        out += [
+        blocks[state] = [
             _elc(0x03, 0x22, 0x00, 0x04, 0x00, state),  # remove
             _elc(0x03, 0x22, 0x00, 0x01, 0x00, state),  # start
             _elc(0x03, 0x23, 0x01, 0x00, 0x01, index),
             *sets,
             _elc(0x03, 0x22, 0x00, 0x02, 0x00, state),  # finish + save
         ]
-    out.append(_control(0x05))  # play
-    return out
+    return blocks
+
+
+def elc_power(rgb, effect=None, index=POWER_INDEX, battery=None, sleep=None, slowdown=POWER_SLOWDOWN, states=None):
+    """Program the power button for these power states, in this order (default:
+    all six, 32 commands, ~2 s: the controller takes 64 ms per command; 6 more
+    for a 6-keyframe loop). The sequence was measured on camera on the m15 R7;
+    effects reuse it."""
+    blocks = elc_power_blocks(rgb, effect, index, battery, sleep, slowdown)
+    return [_control(0x03), *(c for s in (states or POWER_STATES) for c in blocks[s]), _control(0x05)]  # 05: play
 
 
 def scale(rgb, percent):

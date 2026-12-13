@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <!-- a light bulb: the chassis lights (power button, lid, rear lights) -->
+  <path fill="#2e3436" fill-rule="evenodd" d="M8 .5a5.25 5.25 0 0 0-3 9.56V11.5h6V10.06A5.25 5.25 0 0 0 8 .5zM8 2a3.75 3.75 0 0 1 2.06 6.88l-.56.37V10h-3V9.25l-.56-.37A3.75 3.75 0 0 1 8 2z"/>
+  <rect fill="#2e3436" x="5" y="12.25" width="6" height="1.5" rx="0.75"/>
+  <rect fill="#2e3436" x="6.25" y="14.25" width="3.5" height="1.5" rx="0.75"/>
+</svg>

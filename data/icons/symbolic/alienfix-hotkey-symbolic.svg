@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <!-- a key cap with light coming from it: the lighting hotkey -->
+  <path fill="#2e3436" fill-rule="evenodd" d="M3 6h10a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2zm0 1.5a.5.5 0 0 0-.5.5v5a.5.5 0 0 0 .5.5h10a.5.5 0 0 0 .5-.5V8a.5.5 0 0 0-.5-.5z"/>
+  <circle fill="#2e3436" cx="8" cy="10.5" r="1.75"/>
+  <rect fill="#2e3436" x="7.25" y="0.5" width="1.5" height="3.5" rx="0.75"/>
+  <rect fill="#2e3436" x="2.6" y="1.6" width="1.5" height="3.2" rx="0.75" transform="rotate(-40 3.35 3.2)"/>
+  <rect fill="#2e3436" x="11.9" y="1.6" width="1.5" height="3.2" rx="0.75" transform="rotate(40 12.65 3.2)"/>
+</svg>

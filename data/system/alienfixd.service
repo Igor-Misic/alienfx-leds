@@ -19,7 +19,8 @@ CapabilityBoundingSet=
 AmbientCapabilities=
 NoNewPrivileges=yes
 # Devices: hidraw character devices, and input devices read-only for the
-# typing ripple (only the built-in keyboard, only while the ripple is on).
+# typing ripple (only the built-in keyboard, only while the ripple is on) and
+# the lighting hotkey (only built-in devices that have that key).
 DevicePolicy=closed
 DeviceAllow=char-hidraw rw
 DeviceAllow=char-input r

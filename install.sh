@@ -31,6 +31,7 @@ put 0644 data/system/alienfixd.service         /etc/systemd/system/alienfixd.ser
 put 0644 data/system/io.github.zeecka.AlienFix.conf    /usr/share/dbus-1/system.d/io.github.zeecka.AlienFix.conf
 put 0644 data/system/io.github.zeecka.AlienFix.service /usr/share/dbus-1/system-services/io.github.zeecka.AlienFix.service
 put 0644 data/system/io.github.zeecka.alienfix.policy  /usr/share/polkit-1/actions/io.github.zeecka.alienfix.policy
+put 0644 data/system/61-alienfix-keyboard.hwdb        /etc/udev/hwdb.d/61-alienfix-keyboard.hwdb
 put 0644 data/io.github.zeecka.AlienFix.desktop        /usr/local/share/applications/io.github.zeecka.AlienFix.desktop
 put 0644 data/icons/io.github.zeecka.AlienFix.svg      /usr/local/share/icons/hicolor/scalable/apps/io.github.zeecka.AlienFix.svg
 
@@ -45,6 +46,7 @@ mv "$MAN.new" "$MAN"
 python3 -m compileall -q /usr/local/lib/alienfix
 systemctl daemon-reload
 systemctl reload dbus
+systemd-hwdb update && udevadm trigger --subsystem-match=input --action=change  # the lighting hotkey
 gtk-update-icon-cache -q -t /usr/local/share/icons/hicolor 2>/dev/null || true
 update-desktop-database -q /usr/local/share/applications 2>/dev/null || true
 systemctl enable alienfixd.service

@@ -52,6 +52,7 @@ Per-key colors, effects, a typing ripple, and a toggle in GNOME Quick Settings, 
 | 🌈 **Effects** | 5 firmware effects (breathing, wave, pulse, two-color pulse, sweep) plus 6 rendered by the service (rainbow, spectrum, color morph, starlight, matrix rain, gradient). One effect can go to any mix of keyboard and chassis lights. |
 | 💡 **Chassis lights** | Power button, lid logo, rear lights: the same effects as the keyboard (rainbow, breathing, wave…), run by the chassis controller itself and in step with the keyboard. The power button keeps its color asleep and off. |
 | 💧 **Typing ripple** | A ring of color from every key you press, over the current effect or a plain color. Adjustable color and speed (2 to 40 keys per second). |
+| 🔆 **Lighting hotkey** | The laptop's lighting key (Fn + a function key) turns the lights off and on. Mapped for the m17 R4 so far; see [61-alienfix-keyboard.hwdb](data/system/61-alienfix-keyboard.hwdb) to add a model. |
 | 🎛️ **Quick Settings** | On/off, brightness, presets and the ripple, straight from the GNOME panel. |
 | 🖥️ **Command line** | `alienfix` does everything the app does, for scripts. |
 | 🧭 **Any model** | Unknown machine? A generic model is built from the controllers found, and the *“does it blink?”* wizard maps a per-key keyboard in 3 to 5 minutes. |
@@ -204,7 +205,7 @@ and the Keyboard page shows them as the keyboard does.
 > AlienFX LEDs never does that.
 
 - **One owner.** Only `alienfixd` opens the hidraw nodes. No udev rule opens them to users.
-- **Confined service.** `alienfixd` runs as root but with **no capabilities**: empty `CapabilityBoundingSet=`, `DevicePolicy=closed` (hidraw, plus input devices read-only for the ripple), `ProtectSystem=strict`, `PrivateNetwork=yes`, `SystemCallFilter=@system-service`.
+- **Confined service.** `alienfixd` runs as root but with **no capabilities**: empty `CapabilityBoundingSet=`, `DevicePolicy=closed` (hidraw, plus input devices read-only for the ripple and the lighting hotkey), `ProtectSystem=strict`, `PrivateNetwork=yes`, `SystemCallFilter=@system-service`.
 - **Narrow API.** The D-Bus interface only has lighting verbs, with no raw report pass-through. Every argument is re-parsed, bounded and rebuilt before it reaches a device ([`validate.py`](src/alienfix/validate.py)). The interface is described in [docs/dbus-api.md](docs/dbus-api.md).
 - **polkit.** The active local session may change the lighting. Remote and inactive sessions may not.
 
@@ -213,6 +214,9 @@ and the Keyboard page shows them as the keyboard does.
 > While it is on, the service reads key presses of the **built-in keyboard only**: the lighting keyboard's own USB device and the i8042 keyboard.
 > External keyboards are never opened, and keys are not intercepted. A key press only becomes a position for the ring:
 > it is not stored, logged or sent. When the ripple or the lighting is off, the input devices are closed.
+>
+> **About the lighting hotkey.** The service always reads the built-in devices that have the lighting key (`KEY_KBDILLUMTOGGLE`): the i8042 keyboard and the platform's hotkey devices.
+> It acts on that one key and drops every other code at once. USB keyboards, including the lighting keyboard, are not read for it.
 
 ## 🔬 How it was built
 

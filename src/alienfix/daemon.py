@@ -107,6 +107,9 @@ class Daemon:
         self.ripples = []  # rings in flight (under self.lock)
         self.evdev_names = keycodes.load_evdev_names()
         self.keys = keycodes.KeyWatcher(self._on_key_press, self.hw.keyboard_usb())
+        self.light_key = keycodes.KeyWatcher(
+            self._on_light_key, None, find=keycodes.light_key_devices, label="lighting key"
+        )
         self.elc_worker = Worker("chassis", self._apply_chassis)
         self.fx_epoch = None  # monotonic start of the chassis loops: their shared clock
         self.bus_type = bus_type
@@ -393,6 +396,18 @@ class Daemon:
             del self.ripples[: -effects.RIPPLE_MAX]
         self.anim_wake.set()
 
+    def _on_light_key(self, code):
+        """KeyWatcher thread: the lighting hotkey turns the lighting off or on."""
+        if code == keycodes.KEY_KBDILLUMTOGGLE:
+            GLib.idle_add(self._toggle_enabled)
+
+    def _toggle_enabled(self):
+        with self.lock:
+            self.state.data["enabled"] = not self.state.data["enabled"]
+            log.info("lighting key: lighting %s", "on" if self.state.data["enabled"] else "off")
+        self._changed(keyboard=True, zones=True, power=True)
+        return GLib.SOURCE_REMOVE
+
     def _sync_keys(self):
         """Read key presses only while a ripple can be drawn."""
         with self.lock:
@@ -421,6 +436,7 @@ class Daemon:
         info = Gio.DBusNodeInfo.new_for_xml((DATA / f"{IFACE}.xml").read_text(encoding="utf-8")).interfaces[0]
         self.conn = Gio.bus_get_sync(bt, None)
         self.conn.register_object(PATH, info, self._on_call, None, None)
+        self.light_key.start()
         Gio.bus_own_name_on_connection(self.conn, NAME, Gio.BusNameOwnerFlags.NONE, None, None)
         if bt == Gio.BusType.SYSTEM:
             self.conn.signal_subscribe(

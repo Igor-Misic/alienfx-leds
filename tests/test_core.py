@@ -350,6 +350,25 @@ class Ripple(unittest.TestCase):
             self.assertEqual(K.builtin_keyboards("0d62:dabc", root), ["/dev/input/event10", "/dev/input/event2"])
             self.assertEqual(K.builtin_keyboards(None, root), ["/dev/input/event2"])
 
+    def test_lighting_key_devices(self):
+        K = self.K
+        light = 1 << K.KEY_KBDILLUMTOGGLE
+
+        def dev(root, n, bus, keys):
+            d = Path(root, "class/input", f"event{n}", "device")
+            (d / "id").mkdir(parents=True)
+            (d / "capabilities").mkdir()
+            (d / "id/bustype").write_text(f"{bus:04x}\n", encoding="utf-8")
+            words = " ".join(f"{keys >> 64 * i & (1 << 64) - 1:x}" for i in reversed(range(4)))
+            (d / "capabilities/key").write_text(words + "\n", encoding="utf-8")
+
+        with tempfile.TemporaryDirectory() as root:
+            dev(root, 3, 0x11, light | 1 << 30)  # laptop i8042 keyboard, hotkey mapped
+            dev(root, 9, 0x19, light)  # platform hotkey device
+            dev(root, 10, 0x19, 1 << 113)  # platform device without it
+            dev(root, 11, 0x03, light)  # external USB keyboard: never read
+            self.assertEqual(K.light_key_devices(None, root), ["/dev/input/event3", "/dev/input/event9"])
+
 
 class ZoneEffects(unittest.TestCase):
     def test_zone_effect_validation(self):

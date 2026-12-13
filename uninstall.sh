@@ -11,11 +11,12 @@ systemctl disable --now alienfixd.service 2>/dev/null || true
 while read -r p; do
     case "$p" in
         */) rmdir "$p" 2>/dev/null || true ;;
-        /usr/local/*|/etc/systemd/system/alienfixd.service|/usr/share/dbus-1/*AlienFix*|/usr/share/polkit-1/actions/io.github.zeecka.alienfix.policy|*/gnome-shell/extensions/alienfix@zeecka.github.io/*)
+        /usr/local/*|/etc/systemd/system/alienfixd.service|/usr/share/dbus-1/*AlienFix*|/usr/share/polkit-1/actions/io.github.zeecka.alienfix.policy|/etc/udev/hwdb.d/61-alienfix-keyboard.hwdb|*/gnome-shell/extensions/alienfix@zeecka.github.io/*)
             rm -f -- "$p" ;;
         *) echo "refusing to remove unexpected path: $p" ;;
     esac
 done <"$MAN"
 rm -rf /usr/local/lib/alienfix /usr/local/share/alienfix /usr/local/share/doc/alienfix /var/lib/alienfix
 systemctl daemon-reload; systemctl reload dbus
+systemd-hwdb update && udevadm trigger --subsystem-match=input --action=change
 echo "uninstalled"

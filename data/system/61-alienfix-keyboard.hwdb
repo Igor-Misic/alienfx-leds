@@ -1,0 +1,10 @@
+# AlienFX LEDs: the lighting hotkey (Fn + a function key) of Alienware laptops.
+# The embedded controller sends a scan code that the kernel does not know
+# ("atkbd serio0: Unknown key pressed"). This names it KEY_KBDILLUMTOGGLE, and
+# alienfixd turns the lighting off or on when it is pressed.
+# Add a model: press the key, read the code from `journalctl -k | grep "Unknown key"`
+# and the product name from /sys/class/dmi/id/modalias (pn..., spaces removed).
+
+# Alienware m17 R4
+evdev:atkbd:dmi:bvn*:bvr*:bd*:svnAlienware:pnAlienwarem17R4:*
+ KEYBOARD_KEY_69=kbdillumtoggle

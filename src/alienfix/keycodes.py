@@ -1,4 +1,5 @@
-"""Key presses of the built-in keyboard, for the typing ripple.
+"""Key presses of the built-in keyboard, for the typing ripple and the
+lighting hotkey.
 
 Privacy: the daemon reads key presses only while the ripple is on (off by
 default, switched on through polkit). It reads only the built-in keyboard:
@@ -6,6 +7,10 @@ the per-key lighting keyboard itself (same USB id) and the laptop's i8042
 keyboard. External keyboards are never opened. A press becomes a key name
 and then a position on the keyboard; the code is not stored, logged or sent
 anywhere. No grab: other programs get every key as usual.
+
+The lighting hotkey (KEY_KBDILLUMTOGGLE, Fn + a function key on Alienware
+laptops) is read all the time, from built-in devices that have this key; every
+other code read there is dropped at once.
 """
 
 import logging
@@ -126,7 +131,8 @@ def load_evdev_names(path=INPUT_HEADER):
 EVENT = struct.Struct("@llHHi")
 EV_KEY = 1
 PRESS = 1
-BUS_USB, BUS_I8042 = 0x03, 0x11
+BUS_USB, BUS_I8042, BUS_HOST = 0x03, 0x11, 0x19
+KEY_KBDILLUMTOGGLE = 228
 LETTERS = (FALLBACK_EVDEV["A"], FALLBACK_EVDEV["Z"], FALLBACK_EVDEV["SPACE"])
 RESCAN_S = 5.0
 
@@ -158,6 +164,22 @@ def builtin_keyboards(usb_id, sys_root="/sys"):
     return out
 
 
+def light_key_devices(_usb_id=None, sys_root="/sys"):
+    """/dev/input/event* nodes of built-in devices (the i8042 keyboard, the
+    platform's hotkey devices) that have the lighting hotkey."""
+    out = []
+    for ev in sorted(Path(sys_root, "class/input").glob("event*")):
+        dev = ev / "device"
+        try:
+            bus = int((dev / "id/bustype").read_text(encoding="utf-8"), 16)
+            keys = (dev / "capabilities/key").read_text(encoding="utf-8")
+        except (OSError, ValueError):
+            continue
+        if bus in (BUS_I8042, BUS_HOST) and _has_keys(keys, (KEY_KBDILLUMTOGGLE,)):
+            out.append(f"/dev/input/{ev.name}")
+    return out
+
+
 def presses(data):
     """Key codes pressed in a buffer of input events (auto-repeat ignored)."""
     n = len(data) // EVENT.size
@@ -172,8 +194,8 @@ class KeyWatcher:
     """Calls on_press(code) for each key pressed on the built-in keyboard,
     from its own thread, between start() and stop()."""
 
-    def __init__(self, on_press, usb_id, find=builtin_keyboards):
-        self.on_press, self.usb_id, self.find = on_press, usb_id, find
+    def __init__(self, on_press, usb_id, find=builtin_keyboards, label="ripple"):
+        self.on_press, self.usb_id, self.find, self.label = on_press, usb_id, find, label
         self.thread = None
         self.stopping = threading.Event()
 
@@ -202,9 +224,9 @@ class KeyWatcher:
                     for path in set(self.find(self.usb_id)) - set(fds.values()):
                         try:
                             fds[os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)] = path
-                            log.info("ripple: reading key presses from %s", path)
+                            log.info("%s: reading key presses from %s", self.label, path)
                         except OSError as e:
-                            log.warning("ripple: cannot read %s: %s", path, e.strerror)
+                            log.warning("%s: cannot read %s: %s", self.label, path, e.strerror)
                 if not fds:
                     self.stopping.wait(0.5)
                     continue
@@ -225,4 +247,4 @@ class KeyWatcher:
             for fd in fds:
                 os.close(fd)
             if fds:
-                log.info("ripple: key presses no longer read")
+                log.info("%s: key presses no longer read", self.label)

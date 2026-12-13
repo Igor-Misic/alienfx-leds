@@ -1703,13 +1703,13 @@ TRAY_XML = """<node>
 class Tray:
     """Icon in the system tray (StatusNotifierItem, the freedesktop/KDE tray
     protocol, with a com.canonical.dbusmenu menu): a click shows or hides the
-    window; the menu has Lighting on/off and Quit. GTK 4 has no tray API of its
+    window; the menu has Lights ON / Lights OFF and Quit. GTK 4 has no tray API of its
     own. `active` is true while a tray host shows the icon: only then does
     closing the window hide it instead of quitting."""
 
     PATH = "/StatusNotifierItem"
     WATCHER = "org.kde.StatusNotifierWatcher"
-    OPEN, LIGHTING, SEPARATOR, QUIT = 1, 2, 3, 4
+    OPEN, LIGHTS_ON, LIGHTS_OFF, SEPARATOR, QUIT = 1, 2, 3, 4, 5
 
     def __init__(self, app):
         self.app, self.active, self.revision, self.lighting = app, False, 1, True
@@ -1754,6 +1754,15 @@ class Tray:
         if on != self.lighting:
             self.lighting = on
             self.revision += 1
+            items = self._items()
+            changed = [(i, {"toggle-state": items[i]["toggle-state"]}) for i in (self.LIGHTS_ON, self.LIGHTS_OFF)]
+            self.bus.emit_signal(
+                None,
+                self.PATH,
+                "com.canonical.dbusmenu",
+                "ItemsPropertiesUpdated",
+                GLib.Variant("(a(ia{sv})a(ias))", (changed, [])),
+            )
             self.bus.emit_signal(
                 None, self.PATH, "com.canonical.dbusmenu", "LayoutUpdated", GLib.Variant("(ui)", (self.revision, 0))
             )
@@ -1781,10 +1790,15 @@ class Tray:
     def _items(self):
         return {
             self.OPEN: {"label": GLib.Variant("s", f"Open {APP_NAME}")},
-            self.LIGHTING: {
-                "label": GLib.Variant("s", "Lighting"),
-                "toggle-type": GLib.Variant("s", "checkmark"),
+            self.LIGHTS_ON: {
+                "label": GLib.Variant("s", "Lights ON"),
+                "toggle-type": GLib.Variant("s", "radio"),
                 "toggle-state": GLib.Variant("i", int(self.lighting)),
+            },
+            self.LIGHTS_OFF: {
+                "label": GLib.Variant("s", "Lights OFF"),
+                "toggle-type": GLib.Variant("s", "radio"),
+                "toggle-state": GLib.Variant("i", int(not self.lighting)),
             },
             self.SEPARATOR: {"type": GLib.Variant("s", "separator")},
             self.QUIT: {"label": GLib.Variant("s", "Quit"), "icon-name": GLib.Variant("s", "application-exit")},
@@ -1825,10 +1839,10 @@ class Tray:
     def _clicked(self, i):
         if i == self.OPEN:
             self._show()
-        elif i == self.LIGHTING:
+        elif i in (self.LIGHTS_ON, self.LIGHTS_OFF):
             win = self.app.get_active_window() or next(iter(self.app.get_windows()), None)
             if win:
-                win.enabled.set_active(not self.lighting)
+                win.enabled.set_active(i == self.LIGHTS_ON)
         elif i == self.QUIT:
             self.app.quit()
 

@@ -697,7 +697,9 @@ class PowerButton(unittest.TestCase):
 
 @unittest.skipUnless(importlib.util.find_spec("gi"), "the daemon needs PyGObject")
 class ChassisOrder(unittest.TestCase):
-    """The 2 s power sequence goes last, unless the power button sets the loop clock."""
+    """The power state the button shows goes first, the other zones next, the other
+    power states last; the whole sequence first when the power button sets the
+    loop clock. Power states that did not change are not sent again."""
 
     def sent(self, **effects_by_zone):
         from alienfix import daemon
@@ -713,34 +715,79 @@ class ChassisOrder(unittest.TestCase):
                 self.calls.append("zones")
 
             def power(self, *a, **kw):
-                self.calls.append("power")
+                self.calls.append(("power", kw.get("states")))
 
         d = daemon.Daemon.__new__(daemon.Daemon)
         d.hw, d.models, d.model_path, d.fx_epoch = Hw(), models.load(ROOT / "data/models"), Path("/nonexistent"), None
         d.dmi_product = lambda: "Alienware m17 R4"
         d._load_model()
         d.lock = threading.Lock()
+        d.on_ac = lambda: True
         with tempfile.TemporaryDirectory() as tmp:
             d.state = State(Path(tmp) / "s.json", [], d.zone_ids)
             for zid, name in effects_by_zone.items():
                 d.state.data["zone_effects"][zid]["name"] = name
-            d._apply_chassis({"power": True, "zones": True})
+            d._apply_chassis({"power": True, "zones": True, "fresh": True})
         return d.hw.calls, d
 
-    def test_static_power_button_goes_last(self):
-        self.assertEqual(self.sent()[0], ["zones", "power"])
+    @staticmethod
+    def names(calls):
+        return [c if isinstance(c, str) else c[0] for c in calls]
+
+    def test_static_power_button_shows_first_then_zones_then_the_rest(self):
+        calls = self.sent()[0]
+        self.assertEqual(self.names(calls), ["power", "zones", "power"])
+        self.assertEqual(calls[0][1], [0x5C])  # on AC: the state the button shows
+        self.assertEqual(calls[2][1], [0x5B, 0x5D, 0x5E, 0x5F, 0x60])
 
     def test_looping_power_button_goes_first(self):
-        self.assertEqual(self.sent(power="breathing")[0], ["power", "zones"])
+        calls = self.sent(power="breathing")[0]
+        self.assertEqual(self.names(calls), ["power", "zones"])
+        self.assertEqual(len(calls[0][1]), 6)  # every state: play restarts the loop
 
     def test_loop_on_battery_alone_does_not_set_the_clock(self):
-        self.assertEqual(self.sent(**{"power-battery": "breathing"})[0], ["zones", "power"])
+        self.assertEqual(self.names(self.sent(**{"power-battery": "breathing"})[0]), ["power", "zones", "power"])
+
+    def test_lights_off_and_on_send_only_changed_states(self):
+        d = self.sent()[1]
+        d.state.data["zones"]["power-sleep"] = [0, 0, 0]
+        d._apply_chassis({"power": True, "fresh": True})
+        for enabled in (False, True):
+            d.hw.calls.clear()
+            d.state.data["enabled"] = enabled
+            d._apply_chassis({"power": True, "zones": True})
+            self.assertEqual(d.hw.calls[0], ("power", [0x5C]))
+            self.assertEqual(d.hw.calls[2], ("power", [0x5D, 0x5F, 0x60]))  # sleep states: black either way
+        d.hw.calls.clear()
+        d._apply_chassis({"power": True})
+        self.assertEqual(d.hw.calls, [])  # nothing changed
+        d.on_ac = lambda: False
+        d.state.data["zones"]["power-battery"] = [1, 2, 3]
+        d._apply_chassis({"power": True})
+        self.assertEqual(d.hw.calls[0], ("power", [0x5F]))  # on battery the button shows 0x5F
+
+    def test_keyboard_may_change_once_the_button_shows_the_new_state(self):
+        d = self.sent()[1]
+        d.power_shown = threading.Event()
+        seen = []
+        d.hw.power = lambda *a, **kw: seen.append(("power", d.power_shown.is_set()))
+        d.hw.zone_effects = lambda items: seen.append(("zones", d.power_shown.is_set()))
+        d.state.data["enabled"] = False
+        d._apply_chassis({"power": True, "zones": True})
+        self.assertEqual(seen, [("power", False), ("zones", True), ("power", True)])
+
+    def test_power_states_sent_alone_match_the_full_sequence(self):
+        full = protocol.elc_power((1, 2, 3), battery=((4, 5, 6), None))
+        part = protocol.elc_power((1, 2, 3), battery=((4, 5, 6), None), states=[0x5F, 0x5C])
+        blocks = protocol.elc_power_blocks((1, 2, 3), battery=((4, 5, 6), None))
+        self.assertEqual(part, [full[0], *blocks[0x5F], *blocks[0x5C], full[-1]])
+        self.assertEqual(len(full), 32)
 
     def test_sleep_zone_reaches_the_power_button(self):
         d = self.sent()[1]
         d.hw.power = lambda *a, **kw: d.hw.calls.append(kw)
         d.state.data["zones"]["power-sleep"] = [0, 0, 0]
-        d._apply_chassis({"power": True})
+        d._apply_chassis({"power": True, "fresh": True})
         self.assertEqual(d.hw.calls[-1]["sleep"][0], (0, 0, 0))
 
     def test_battery_zone_shares_the_power_button_light(self):

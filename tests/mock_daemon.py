@@ -90,9 +90,11 @@ class FakeHardware:
     def zone_effects(self, items):
         self._cmd(f"elc actions: {[(i, e['name']) for i, e in items]}", len(protocol.elc_zone_effects(items)))
 
-    def power(self, rgb, effect=None, index=2, battery=None, sleep=None, slowdown=None):
+    def power(self, rgb, effect=None, index=2, battery=None, sleep=None, slowdown=None, states=None):
         name = effect and effect["name"]
-        self._cmd(f"elc power button index {index}: {rgb} {name}, battery {battery}, sleep {sleep}", 32)
+        n = len(states) if states else 6
+        which = f"states {[hex(s) for s in states]}" if states else "all states"
+        self._cmd(f"elc power button index {index}, {which}: {rgb} {name}, battery {battery}, sleep {sleep}", 2 + 5 * n)
 
     def legacy_zones(self, pairs):
         self._cmd(f"legacy: {[(hex(m), c) for m, c in pairs]}", len(pairs) * 2 + 2)

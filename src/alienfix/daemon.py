@@ -39,6 +39,7 @@ DATA = Path(os.environ.get("ALIENFIX_DATA", "/usr/local/share/alienfix"))
 READ_ONLY = {"GetState", "GetLayout", "ListChassis", "GetLiveFrame"}
 ALL_IDS = frozenset(range(profile.MAX_ID + 1))
 AUTH_TTL = 30.0
+SYNC_WAIT = 1.0  # s the keyboard waits at most for the power button (it takes ~0.45 s)
 
 log = logging.getLogger("alienfixd")
 
@@ -104,6 +105,10 @@ class Daemon:
         self.kb_worker = Worker("keyboard", self._apply_keyboard)
         self.soft_on = False  # keyboard already in per-key mode for a software effect
         self.anim_wake = threading.Event()
+        # set once the power button shows the new state: lights off/on waits for it,
+        # so the keyboard and the button change together
+        self.power_shown = threading.Event()
+        self.power_shown.set()
         self.ripples = []  # rings in flight (under self.lock)
         self.evdev_names = keycodes.load_evdev_names()
         self.keys = keycodes.KeyWatcher(self._on_key_press, self.hw.keyboard_usb())
@@ -205,6 +210,8 @@ class Daemon:
     def _apply_keyboard(self, job):
         if self.kb_type != "per-key":
             return
+        if job.get("sync"):  # lights off/on: change with the power button (~0.45 s after the press)
+            self.power_shown.wait(SYNC_WAIT)
         with self.lock:
             d = self.state.data
             enabled, bright = d["enabled"], d["brightness"]
@@ -264,20 +271,38 @@ class Daemon:
             return None
 
         slowdown = self.model.get("power_slowdown")
+        # what each power state of each button holds, as last sent: unchanged
+        # states are not sent again (lights off/on: the sleep states stay)
+        held = self.__dict__.setdefault("power_held", {})
+        if job.get("fresh"):  # after a resume or at start: send everything
+            held.clear()
+        awake = protocol.AWAKE_STATE[self.on_ac()]
 
-        def send_power():
+        def send_power(part):
+            """part: "all"; "awake", the state the button shows now; "rest", the others."""
             for z in power:
                 i = z["index"]
                 ac = zones[z["id"]], self._zone_fx(z["id"], fx[z["id"]], pct, None)
                 battery, sleep = colors("power-battery", i), colors("power-sleep", i)
-                self.hw.power(*ac, index=i, battery=battery, sleep=sleep, slowdown=slowdown)
+                blocks = protocol.elc_power_blocks(*ac, i, battery, sleep, slowdown or protocol.POWER_SLOWDOWN)
+                order = [awake, *(s for s in protocol.POWER_STATES if s != awake)]
+                todo = {"all": order, "awake": order[:1], "rest": order[1:]}[part]
+                if part != "all":  # a loop restarts on play: then every state goes, to keep the clock
+                    todo = [s for s in todo if held.get((i, s)) != blocks[s]]
+                if todo:
+                    self.hw.power(*ac, index=i, battery=battery, sleep=sleep, slowdown=slowdown, states=todo)
+                    held.update({(i, s): blocks[s] for s in todo})
 
-        # The power sequence takes ~2 s. It goes first only when it sets the
-        # clock of the other loops; otherwise last, so the other zones react at once.
+        # The whole power sequence takes ~2 s. It goes first when it sets the
+        # clock of the other loops. Otherwise the state the button shows now
+        # goes first (~0.45 s), then the other zones, then the other states.
         if job.get("power") and power_loops:
-            send_power()
+            send_power("all")
             self.fx_epoch = time.monotonic()  # the play command just ran
             job["zones"] = True  # the other loops follow the new clock
+        elif job.get("power"):
+            send_power("awake")
+        self.__dict__.get("power_shown", threading.Event()).set()  # the keyboard may change now
         if job.get("zones"):
             # index order, as verified on the m15 R7
             plain = sorted(
@@ -298,7 +323,18 @@ class Daemon:
             if by["wmi"]:
                 self.hw.wmi_zones([(z["index"], zones[z["id"]]) for z in by["wmi"]])
         if job.get("power") and not power_loops:
-            send_power()
+            send_power("rest")
+
+    @staticmethod
+    def on_ac():
+        """Mains power online (a laptop on its charger); True when unknown."""
+        for p in Path("/sys/class/power_supply").glob("*"):
+            try:
+                if (p / "type").read_text(encoding="utf-8").strip() == "Mains":
+                    return (p / "online").read_text(encoding="utf-8").strip() == "1"
+            except OSError:
+                continue
+        return True
 
     def _zone_fx(self, zid, e, pct, start):
         """The effect sent for one ELC zone, scaled to the brightness. start:
@@ -427,7 +463,7 @@ class Daemon:
                 self._kb_color(validate.color(*s["c1"]))
             elif s["name"] not in validate.HOTKEY_KEEP and not sound:
                 self._kb_effect(validate.effect(s["name"], s["tempo"], s["c1"], s["c2"]))
-        self._changed(keyboard=True, zones=True, power=True)
+        self._changed(keyboard=True, zones=True, power=True, sync=True)
         self.conn.emit_signal(None, PATH, IFACE, "HotkeyPressed", GLib.Variant("(u)", (i,)))
         return GLib.SOURCE_REMOVE
 
@@ -448,7 +484,7 @@ class Daemon:
 
     def apply_all(self):
         self.kb_worker.request(full=True)
-        self.elc_worker.request(zones=True, power=True)
+        self.elc_worker.request(zones=True, power=True, fresh=True)  # the controller may have lost what it held
 
     # ---- D-Bus -----------------------------------------------------------
 
@@ -538,15 +574,19 @@ class Daemon:
             return
         inv.return_value(out)
 
-    def _changed(self, keyboard=False, zones=False, power=False):
+    def _changed(self, keyboard=False, zones=False, power=False, sync=False):
+        """sync: the keyboard waits for the power button (lights off/on, the hotkey)."""
         with self.lock:
             self.state.save()
             js = self._public_state()
-        if keyboard:
-            self.kb_worker.request(full=True)
-            self._sync_keys()
+        sync = sync and keyboard and power and any(z.get("role") == "power" for z in self.zones.values())
+        if sync:
+            self.power_shown.clear()
         if zones or power:
             self.elc_worker.request(zones=zones, power=power)
+        if keyboard:
+            self.kb_worker.request(full=True, sync=sync)
+            self._sync_keys()
         self.conn.emit_signal(None, PATH, IFACE, "StateChanged", GLib.Variant("(s)", (js,)))
 
     def _public_state(self):
@@ -713,7 +753,7 @@ class Daemon:
             raise validate.Invalid("enabled: boolean expected")
         with self.lock:
             self.state.data["enabled"] = enabled
-        self._changed(keyboard=True, zones=True, power=True)
+        self._changed(keyboard=True, zones=True, power=True, sync=True)
 
     def m_SetRipple(self, _s, enabled, rgb, speed, under, background):
         self._need_per_key()

@@ -702,9 +702,15 @@ class KeyboardPage(Gtk.Box):
                 "PC…”: each LED blinks in turn and you show which key it is."
             )
             return
-        live = bool(state.get("live")) and state.get("enabled", True)
+        if not state.get("enabled", True):  # as the keyboard: every key dark
+            self._watch_live(False)
+            self._preview(None)
+            self.view.set_colors(dict.fromkeys(self.view.board.all_ids(), (0, 0, 0)))
+            self.info.set_label("Lighting is off.")
+            return
+        live = bool(state.get("live"))
         self._watch_live(live)
-        self._preview(None if live else kb.get("effect") if kb.get("mode") == "effect" else None)  # also when off
+        self._preview(None if live else kb.get("effect") if kb.get("mode") == "effect" else None)
         if live:
             self.info.set_label(
                 "Live: a client draws on the keyboard (the spectrum analyzer, the ripple, the key-map wizard); "
@@ -723,8 +729,6 @@ class KeyboardPage(Gtk.Box):
                 f"Effect running ({name}), shown here as it runs. Per-key colors are kept by the service; "
                 "applying a color switches back to static mode."
             )
-        if not state.get("enabled", True):
-            text += " Lighting is off: this is what comes back when it is on."
         self.info.set_label(text)
 
     # --- live mode (spectrum analyzer, ripple, wizard): the service's colors ---

@@ -213,11 +213,15 @@ class Daemon:
             live = self.live_owner is not None
             soft = self._soft(d)
         if "frame" in job and live:
-            self.hw.keyboard_frame(sorted(job["frame"].items()), enter_custom=job.get("enter", False))
-            self.live_frames += 1
+            if enabled:  # lighting off: a live client (sound effect) does not light the keys either
+                self.hw.keyboard_frame(sorted(job["frame"].items()), enter_custom=job.get("enter", False))
+                self.live_frames += 1
             return
-        if live:
+        if live and enabled:  # back from off, or the brightness changed: per-key mode, the live colors
             self.soft_on = False
+            with self.lock:
+                frame = dict(self.live_colors)
+            self.hw.keyboard_static({**dict.fromkeys(colors, (0, 0, 0)), **frame}, bright)
             return
         if "soft" in job and not job.get("full"):
             if soft:
